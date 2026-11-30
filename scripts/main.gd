@@ -102,6 +102,8 @@ func _ready() -> void:
 			_debug_race_shot()
 		"race_at":
 			_debug_race_at()
+		"race_arrow":
+			_debug_race_arrow()
 		"readme":
 			_debug_readme()
 		"powerups":
@@ -1543,6 +1545,30 @@ func _debug_race_shot() -> void:
 	get_tree().quit()
 
 
+## Dev helper: PIZZA_DEBUG=race_arrow [PIZZA_OUT=dir] starts the hot rod race in town and saves race_arrow.png, with the red
+## arrow painted on the road at the first turn. The player's save file is put back afterwards.
+func _debug_race_arrow() -> void:
+	Trainer._autostart_clock = 0.0
+	var backup := FileAccess.get_file_as_string(Game.SAVE_PATH)
+	var out := OS.get_environment("PIZZA_OUT") if OS.has_environment("PIZZA_OUT") else ProjectSettings.globalize_path("res://docs")
+	_start_game()
+	Input.action_press("pedal")
+	await get_tree().create_timer(1.5).timeout
+	city.start_challenge("race")
+	await get_tree().create_timer(4.0).timeout
+	var k := 0
+	while k < 30:   # (the arrow stands on the approach to a turn: ride on, saving a shot a second)
+		await get_tree().create_timer(1.0).timeout
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png("%s/race_arrow_%d.png" % [out, k])
+		k += 1
+	if backup != "" and not Game.no_save:
+		var f := FileAccess.open(Game.SAVE_PATH, FileAccess.WRITE)
+		f.store_string(backup)
+		f.close()
+	get_tree().quit()
+
+
 ## Dev helper: PIZZA_DEBUG=race_at PIZZA_COURSE=n PIZZA_SPOTS="s,s,x0,..." [PIZZA_OUT=dir] [PIZZA_WAIT=seconds] saves a race
 ## screenshot with the bunch at each spot (metres along the course; "x<k>" is level crossing k with a train rolling over it).
 ## The player's save file is put back afterwards.
@@ -1563,6 +1589,11 @@ func _debug_race_at() -> void:
 			var c: Dictionary = race.life.crossings[spot.substr(1).to_int()]
 			at = float(c["s"]) - 7.0
 			race.life.t_ = (float(c["y"]) - 5.5 - race.life.rail_y0) / race.life.TRAIN_SPEED
+		elif spot == "bear":   # just short of the first bear
+			for an in race.animals:
+				if an["kind"] == "bear":
+					at = float(an["s"]) - 3.0
+					break
 		else:
 			at = spot.to_float()
 		race.debug_place(at)

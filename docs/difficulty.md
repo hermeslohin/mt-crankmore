@@ -65,6 +65,10 @@ Speeds at 200 W for a 79.4 kg (175 lb) rider. The bikes are spread so that the s
 | Hoofy Bike (gift) | 11.1 kg | 0.371 | 0.0077 | 0.71 | 30.6 | 10.0 | 25.9 |
 | Champion's Bike (prize) | 6.5 kg | 0.270 | 0.0045 | 0.50 | 35.7 | 10.9 | 31.6 |
 | Baguette Blade (prize) | 7.6 kg | 0.250 | 0.0042 | 0.95 | 36.7 | 10.9 | 28.7 |
+| Stuffed Crust Hybrid | 9.2 kg | 0.342 | 0.0062 | 0.62 | 32.2 | 10.4 | 27.8 |
+| Cheesy Cyclocross | 8.6 kg | 0.330 | 0.0057 | 0.47 | 32.8 | 10.5 | 29.4 |
+| Alloy Anchovy | 8.0 kg | 0.308 | 0.0052 | 0.70 | 33.8 | 10.6 | 28.6 |
+| Classic Steel Crust | 9.0 kg | 0.322 | 0.0054 | 0.60 | 33.2 | 10.5 | 28.8 |
 | **Club Racer** (every rival) | 8.3 kg | 0.320 | 0.0056 | 0.68 | 33.2 | 10.6 | 28.3 |
 
 ## Rivals' watts

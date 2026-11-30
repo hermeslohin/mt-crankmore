@@ -372,6 +372,10 @@ static func draw_strip(ci: CanvasItem, name: String, at: Vector2, t: float, fps 
 	var tex := outfit(name)
 	if tex == null:
 		return false
+	return draw_strip_tex(ci, tex, at, t, fps, flip, feet, tint)
+
+
+static func draw_strip_tex(ci: CanvasItem, tex: Texture2D, at: Vector2, t: float, fps := 10.0, flip := false, feet := true, tint := Color.WHITE) -> bool:
 	var fh := tex.get_height()
 	var frames := maxi(1, tex.get_width() / fh)
 	var src := Rect2(posmod(int(t * fps), frames) * fh, 0, fh, fh)
@@ -481,8 +485,12 @@ static func draw_animal(ci: CanvasItem, kind: String, anim: String, at: Vector2,
 	return draw_strip(ci, "animal_%s_%s" % [kind, anim], at, t, fps, true, w.x - w.y < 0.0, tint)
 
 
-## One of a bystander's other cheers (move `k` of PASS_MOVES). False when there is no art for it.
-static func draw_pass(ci: CanvasItem, design: String, at: Vector2, t: float, k := 0) -> bool:
+## One of a bystander's other cheers (move `k` of PASS_MOVES). False when there is no art for it. `toward` is the
+## screen direction they are looking in (see look_view): with it they use the art made facing that way.
+static func draw_pass(ci: CanvasItem, design: String, at: Vector2, t: float, k := 0, toward := Vector2.ZERO) -> bool:
+	var v := look_view(toward)
+	if v[0] != "" and draw_strip(ci, pass_sheet(design, k) + v[0], at, t, PASS_FPS, true, v[1]):
+		return true
 	return draw_strip(ci, pass_sheet(design, k), at, t, PASS_FPS)
 
 
@@ -500,11 +508,22 @@ static func cheer_way(design: String, roll: int) -> int:
 	return ways[posmod(roll, ways.size())]
 
 
-## Someone cheering: their jump or one of their other cheers (see cheer_way).
-static func draw_any_cheer(ci: CanvasItem, design: String, at: Vector2, t: float, roll: int) -> void:
+## Someone cheering: their jump or one of their other cheers (see cheer_way). `toward` is the screen direction of
+## whatever they are cheering on (the riders, you): they look that way instead of straight at the camera.
+static func draw_any_cheer(ci: CanvasItem, design: String, at: Vector2, t: float, roll: int, toward := Vector2.ZERO) -> void:
 	var k := cheer_way(design, roll)
-	if k < 0 or not draw_pass(ci, design, at, t, k):
-		draw_cheer(ci, "ped_%s_cheer" % design, at, t)
+	if k < 0 or not draw_pass(ci, design, at, t, k, toward):
+		draw_cheer(ci, "ped_%s_cheer" % design, at, t, toward)
+
+
+## The art for someone looking along the screen direction `toward`: [name suffix, mirrored]. Cheers are drawn facing
+## down-right ("_se") and up-right ("_ne", seen from behind) and mirrored for the left; no direction (or none of
+## that art) means the plain strip, which faces the camera. A little leeway keeps people watching something level
+## with them from flipping to their back.
+static func look_view(toward: Vector2) -> Array:
+	if toward.length_squared() < 0.01:
+		return ["", false]
+	return ["_ne" if toward.y < -6.0 else "_se", toward.x < 0.0]
 
 
 const CHEER_FPS := 6.5   # a cheering person's jump (art/ped_<design>_cheer.png): about one hop every 1.2 s
@@ -512,14 +531,19 @@ static var _hops := {}    # cheer texture -> hops in one loop of its frames
 
 
 ## A cheering, jumping person (a ped_<design>_cheer strip). Some sheets hop twice in one loop; those play at half
-## speed so everyone jumps at about the same, unhurried pace.
-static func draw_cheer(ci: CanvasItem, name: String, at: Vector2, t: float) -> bool:
-	var tex := outfit(name)
+## speed so everyone jumps at about the same, unhurried pace. `toward`: see draw_any_cheer.
+static func draw_cheer(ci: CanvasItem, name: String, at: Vector2, t: float, toward := Vector2.ZERO) -> bool:
+	var v := look_view(toward)
+	var flip: bool = v[1]
+	var tex := outfit(name + v[0]) if v[0] != "" else null
+	if tex == null:
+		tex = outfit(name)
+		flip = false
 	if tex == null:
 		return false
 	if not _hops.has(tex):
 		_hops[tex] = _count_hops(tex)
-	return draw_strip(ci, name, at, t, CHEER_FPS / float(_hops[tex]))
+	return draw_strip_tex(ci, tex, at, t, CHEER_FPS / float(_hops[tex]), flip)
 
 
 ## Times the feet leave the ground in one loop of a strip (at least 1).

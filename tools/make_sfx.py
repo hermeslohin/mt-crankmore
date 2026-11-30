@@ -293,6 +293,20 @@ def freewheel():
     return out + [0.0] * (n(loop) - len(out))
 
 
+def click():
+    """A phone camera shutter: two quick clicks."""
+    tick = lambda s, f: gain(env(highpass(lowpass(noise(0.02, s), f), 1200), attack=0.0005, release=0.015), 0.6)
+    return mix((0, tick(81, 5000)), (0.045, tick(82, 3500)))
+
+
+def horn():
+    """An air horn: a harsh two-note blast with a little wobble."""
+    def note_(f):
+        return mix((0, osc("square", f, 0.55, duty=0.45)), (0, osc("saw", f * 1.005, 0.55)), (0, osc("square", f * 0.5, 0.55, duty=0.3)))
+    blast = mix((0, note_(466)), (0, note_(554)))
+    return gain(env(lowpass(blast, 3200), attack=0.01, decay=0.1, sustain=0.8, release=0.14), 0.55)
+
+
 SOUNDS = {name: fn for name, fn in globals().items()
           if callable(fn) and not name.startswith("_") and fn.__module__ == __name__ and fn.__code__.co_argcount == 0 and not fn.__code__.co_flags & 0x04}
 

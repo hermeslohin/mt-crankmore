@@ -182,7 +182,7 @@ python3 tools/race_sim.py --ftp 200 --weight-lb 175 --bike 3 --difficulty easy,h
 python3 tools/race_sim.py --summarize sims.txt
 ```
 
-`--races` takes course numbers (0 Foothill ... 5 Baguette Boulevard); `--champion` adds Maillot Max to 0-2 and Yellow Jersey Yolanda to 5. `--bike` is the bike's place in `Game.bikes` (0 Rusty Trash Bike ... 3 Carbon Crit Machine ... 7 Champion's Bike, 8 Baguette Blade). A road race takes 1 to 5 minutes of CPU per run and a crit several, so sweep coarsely first (one seed, 10 to 20 W steps) and then narrow down with more seeds. The numbers on the difficulty page come from this.
+`--races` takes course numbers (0 Foothill ... 5 Baguette Boulevard); `--champion` adds Maillot Max to 0-2 and Yellow Jersey Yolanda to 5. `--bike` is the bike's place in `Game.bikes` (0 Rusty Trash Bike ... 3 Carbon Crit Machine ... 7 Champion's Bike, 8 Baguette Blade, 9 Stuffed Crust Hybrid, 10 Cheesy Cyclocross, 11 Alloy Anchovy, 12 Classic Steel Crust). A road race takes 1 to 5 minutes of CPU per run and a crit several, so sweep coarsely first (one seed, 10 to 20 W steps) and then narrow down with more seeds. The numbers on the difficulty page come from this.
 
 ## Art pipeline
 
@@ -202,7 +202,7 @@ A rider is a set of sheets named `bike_<rider>*.png`: 8 rows of directions (down
 | `..._turn.png` | In-between frames for turning (2 or 4 per pair of neighbouring rows: row k turns from view k to k+1) |
 | `winter_...` | The same in winter clothes |
 
-The player's sheets are `bike_rookie_boy*` and `bike_rookie_girl*`; with a bike of its own art they're `bike_rookie_<boy|girl>_<art>*`, where `<art>` is the bike's `"art"` in `Game.bikes` (`rusty`, `commuter`, `gravel`, `carbon`, `golden`, `fixie`, `hoofy`, `champion`, `tri`). A missing sheet falls back: pizza to bag to plain, a bike's own sheets to the plain ones, a missing turn sheet to a cross-fade.
+The player's sheets are `bike_rookie_boy*` and `bike_rookie_girl*`; with a bike of its own art they're `bike_rookie_<boy|girl>_<art>*`, where `<art>` is the bike's `"art"` in `Game.bikes` (`rusty`, `commuter`, `gravel`, `carbon`, `golden`, `fixie`, `hoofy`, `champion`, `tri`, `hybrid`, `cross`, `alloy`, `steel`). A missing sheet falls back: pizza to bag to plain, a bike's own sheets to the plain ones, a missing turn sheet to a cross-fade.
 
 Each bike also has a picture on its own, `art/shop_bike_<art>.png` (side view, trimmed, drawn at 1x), shown beside its details in the bike shop and My bikes. The website uses the same pictures at 3x (`docs/img/bike_<art>.png`). They were made with PixelLab's `create-image-pixflux` (128x96, `no_background`, side view, "no rider, isolated, no ground, 16-bit SNES style"). PixelLab won't draw a tri bike's aero bars, so the Baguette Blade's were drawn in by hand over a road bike's drops.
 

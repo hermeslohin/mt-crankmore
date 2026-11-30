@@ -105,7 +105,11 @@ const ER_JOKES := [
 	"Billing: \"We accept cash, card, or a large pepperoni.\"",
 ]
 const CHEERS := ["Go {n}!", "Pizza hero!", "Woo-hoo!", "Pedal faster!", "Extra cheese!", "Allez allez!", "You got this!",
-	"Hot pizza!", "Beat Carl!", "Send it!", "Smell that crust!", "Go go go!", "Legend!"]
+	"Hot pizza!", "Beat Carl!", "Send it!", "Smell that crust!", "Go go go!", "Legend!",
+	"Deliver it, {n}!", "Look at {n} go!", "Gimme a slice!", "Fastest in town!", "Pedal power!", "Keep it hot!", "That's the spirit!",
+	"Is that a pizza bike?!", "Nice wheels!", "Ride like the wind!", "Extra pepperoni, {n}!", "Hurry, I'm hungry!", "Make way for {n}!",
+	"Whoa, so fast!", "Brap brap!", "Smash those pedals!", "Save me a slice!", "Mamma mia!", "The crowd goes wild!", "We love you, {n}!",
+	"Faster than the bus!", "Allez, pizza boy!", "Go, pizza hero!", "Don't spill it!"]
 const DOOR_FADE := 2.5     # 1/seconds: someone going in at a door (or coming out) fades out (in) over 0.4 s
 const SHOP_LINES := ["Bargain!", "Got snacks!", "Ooh, new socks!", "Best gelato ever.", "Back to work...", "Smells like pizza in there!",
 	"They were out of anchovies.", "Got a new helmet!", "Two for one!", "Treat yourself!", "Shopping is cardio, right?"]
@@ -2570,6 +2574,7 @@ func _update_life(delta: float) -> void:
 			if randf() < 0.45:
 				p["cheer"] = 2.6
 				p["roll"] = randi()   # the jump or one of their other cheers (Sprites.PASS_MOVES)
+				p["watch"] = -1       # (and they look at you while they do)
 				p["shout"] = String(CHEERS.pick_random()).replace("{n}", Game.player_name)
 				continue
 		# and the rivals, a little less loudly
@@ -2580,6 +2585,7 @@ func _update_life(delta: float) -> void:
 					if randf() < 0.5:
 						p["cheer"] = 2.0
 						p["roll"] = 0   # (the jump)
+						p["watch"] = i
 						p["shout"] = ["Go %s!", "Come on %s!", "Faster, %s!", "%s! %s!"].pick_random().replace("%s", Talk.rivals[i]["short"])
 					break
 			if p["cheer"] > 0.0:
@@ -4649,7 +4655,8 @@ func _draw_ped(p: Dictionary) -> void:
 	Sprites.fade = float(p.get("fade", 1.0))   # (going in at a door, or coming back out)
 	draw_colored_polygon(PackedVector2Array([ground + Vector2(-5, 0), ground + Vector2(0, -2.5), ground + Vector2(5, 0), ground + Vector2(0, 2.5)]), Color(0, 0, 0, 0.2 * Sprites.fade))
 	if cheering:
-		Sprites.draw_any_cheer(self, design, ground, float(p["phase"]) / 11.0, int(p.get("roll", 0)))
+		var watched: Vector2 = p_pos if int(p.get("watch", -1)) < 0 else rival_state[int(p["watch"])]["pos"]
+		Sprites.draw_any_cheer(self, design, ground, float(p["phase"]) / 11.0, int(p.get("roll", 0)), Iso.to_screen(watched) - ground)
 		_label(p["shout"], ground + Vector2(0, -52), 8, Color(1.0, 0.95, 0.45))
 	else:
 		Sprites.draw_person(self, "ped_%s_walk" % design, ground, p.get("face", Vector2(1, 1)), float(p["phase"]) / 8.0, 8.0, Color.WHITE, p)

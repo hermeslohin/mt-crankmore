@@ -33,7 +33,8 @@ const DIFF_ORDER := ["easy", "medium", "hard", "ludicrous"]
 ## harder than the strongest of them (Race._build_riders). Art: bike_max.png / bike_max_fall.png.
 const CHAMPION := {"name": "Maillot Max", "short": "Max", "color": Color(1.0, 0.86, 0.1), "ftp": 280.0, "speed": 4.4, "attack": 0.6,
 	"sig": ["The yellow jersey doesn't wear itself.", "I've won this town's tour three times. Keep up.", "Is that a pizza bike? Adorable.",
-		"Allez! Oh wait, that's what my fans shout at ME.", "I trained on this mountain before you had training wheels."]}
+		"Allez! Oh wait, that's what my fans shout at ME.", "I trained on this mountain before you had training wheels.",
+		"Champions don't hurry. They arrive.", "The jersey stays yellow. The bike stays fast. You stay behind.", "Nice effort, {n}. Really. Keep it up. Way back there."]}
 const CHAMPION_EVERY := [2700.0, 4500.0]   # seconds of riding in town between his visits
 const CHAMPION_WAIT := 300.0               # seconds you have to get to Race HQ once he's announced
 const CHAMPION_EDGE := 1.1                 # how much harder he rides than the strongest rival
@@ -46,7 +47,7 @@ const YOLANDA := {"name": "Yellow Jersey Yolanda", "short": "Yolanda", "color": 
 	"title": "three-time winner of the Tour de French Bread", "bonus": 500, "course": "Baguette Boulevard",
 	"sig": ["Three Tours de French Bread. Ask me about the baguette stage.", "I've eaten tougher climbs than this for breakfast. With butter.",
 		"Stay on my wheel if you can, {n}. Nobody can.", "This jersey is yellow because I keep winning in it.",
-		"Rise and shine, {n}. Like good dough."],
+		"Rise and shine, {n}. Like good dough.", "A true champion always has a baguette in the saddlebag.", "I don't sweat, {n}. I proof."],
 	"lines": {
 		"race_start": ["Five kilometres of tarmac. I'll see you at the top, {n}. Probably from the podium.", "Bread is proved in the oven. Riders are proved on the climbs.",
 			"Ready, {n}? I've been ready since the Tour de French Bread."],
@@ -126,6 +127,23 @@ var bikes: Array = [
 		"color": Color(1.0, 0.72, 0.18), "blurb": "Yellow Jersey Yolanda's tri bike, aero bars and all. Long, pointy and golden, like the best baguette.",
 		"good": "The most aero bike in the game: the fastest on tarmac, in town, the Crusty Crit and Baguette Boulevard.",
 		"bad": "Hates gravel, twitchy in the corners, and the only way to get it is to beat Yolanda."},
+	# the middle of the shop, between the Commuter and the race bikes (new bikes go on the end: saves store them by place)
+	{"name": "Stuffed Crust Hybrid", "art": "hybrid", "price": 700, "mass": 9.2, "cda": 0.342, "crr": 0.0062, "hp": 95.0, "gravel": 0.62, "turn": 1.0,
+		"color": Color(0.2, 0.7, 0.65), "blurb": "Flat bars, mudguards and a saddle that forgives. Fits a pizza box on the rack.",
+		"good": "A comfortable step up from the Commuter, and not bad on gravel for the money.",
+		"bad": "Still upright and heavy: the race bikes leave it behind on tarmac."},
+	{"name": "Cheesy Cyclocross", "art": "cross", "price": 1400, "mass": 8.6, "cda": 0.33, "crr": 0.0057, "hp": 105.0, "gravel": 0.47, "turn": 1.1,
+		"color": Color(0.95, 0.5, 0.1), "blurb": "Knobbly tyres, drop bars and a coating of mud. Built for the muddy bits.",
+		"good": "Nearly as good on gravel as the Gravel Grinder, at less than half the price.",
+		"bad": "Slower than the road bikes on tarmac, and the Crusty Crit is no place for it."},
+	{"name": "Alloy Anchovy", "art": "alloy", "price": 1900, "mass": 8.0, "cda": 0.308, "crr": 0.0052, "hp": 115.0, "gravel": 0.7, "turn": 1.1,
+		"color": Color(0.35, 0.5, 0.85), "blurb": "A salty aluminium road bike. Not carbon, but it doesn't care.",
+		"good": "Quick and sharp on tarmac for a lot less than the Carbon Crit Machine.",
+		"bad": "A little heavier than the carbon bikes, and no good in the dirt."},
+	{"name": "Classic Steel Crust", "art": "steel", "price": 1100, "mass": 9.0, "cda": 0.322, "crr": 0.0054, "hp": 140.0, "gravel": 0.6, "turn": 1.05,
+		"color": Color(0.93, 0.88, 0.72), "blurb": "A cream steel road bike with a chrome fork and a leather saddle. Older than most of the jokes in this town.",
+		"good": "Tough as old boots: its 140 HP shrugs off crashes that wreck lighter bikes. Smooth and decent on gravel too.",
+		"bad": "Heavy for a road bike, and nobody ever called it aero."},
 ]
 const HOOFY := 6   # the Hoofy Bike's place in `bikes`
 const CHAMPION_BIKE := 7   # the Champion's Bike's place in `bikes`
@@ -168,6 +186,12 @@ func _dev_money() -> void:
 	if OS.has_environment("PIZZA_MONEY"):
 		money = maxi(0, OS.get_environment("PIZZA_MONEY").to_int())
 		money_changed.emit()
+	if OS.has_environment("PIZZA_BIKE"):   # (and PIZZA_BIKE=<place in the list> puts you on that bike)
+		var i := clampi(OS.get_environment("PIZZA_BIKE").to_int(), 0, bikes.size() - 1)
+		if not owned.has(i):
+			owned.append(i)
+		hp[i] = bikes[i]["hp"]
+		equipped = i
 
 
 # ---- bikes -------------------------------------------------------------

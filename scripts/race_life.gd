@@ -17,8 +17,10 @@ extends RefCounted
 ## Static things go into the race's statics (drawn by Race._draw_deco); the moving ones come from movers() each frame.
 
 const RACE_FANS := ["fan_sign", "fan_flag", "fan_cowbell", "fan_highfive_kid"]
-const FAN_SHOUTS := ["ALLEZ!", "GO GO GO!", "Dig deep!", "Venga!", "Allez allez!", "You got this!", "Hup hup!", "Pedal!"]
-const RUN_CHANCE := 0.35      # share of the roadside fans who run along with you as you go by
+const FAN_SHOUTS := ["ALLEZ!", "GO GO GO!", "Dig deep!", "Venga!", "Allez allez!", "You got this!", "Hup hup!", "Pedal!",
+	"Vamos!", "Forza!", "Go Rookie!", "Faster!", "Legs! Legs! Legs!", "Don't stop!", "Looking strong!", "Lovely!", "Eat their dust!",
+	"Hang on!", "Smash it!", "Bravo!", "Chapeau!", "Up up up!", "Hot pizza!", "Nearly there!", "Send it!", "Woo!", "Pepperoni power!"]
+const RUN_CHANCE := 0.45      # share of the roadside fans who run along with you as you go by
 const RUN_MAX := 6.8          # m/s: a fan flat out
 const RUN_LAT := 1.7          # tiles from the middle of the road they run at, just off the gravel (plus Race.ROAD_GROW)
 const NO_RUN := ["photographer_kneel", "feed_helper"]   # busy: they stay put
@@ -283,8 +285,8 @@ func _build_devil(rng: RandomNumberGenerator, length: float) -> void:
 func _build_railway(rng: RandomNumberGenerator, length: float) -> void:
 	rail_x = -1.0
 	crossings.clear()
-	if race.course.get("flowers", false):
-		return
+	if race.course.get("crit", false) or race.course.get("velo", false):
+		return   # (the Flour Run has a line too: its meadow bends cross it a few times)
 	rail_y0 = float(race.oy) + 3.0
 	rail_y1 = float(race.oy + race.gh) - 3.0
 	var tries: Array = [0.62, 0.38, 0.74, 0.26, 0.5]
@@ -321,7 +323,7 @@ func _build_railway(rng: RandomNumberGenerator, length: float) -> void:
 			q0 = q1 + 1
 		if best.size() == all.size() and not all.is_empty():
 			break
-	if best.size() >= 3:
+	if best.size() >= (2 if race.course.get("flowers", false) else 3):
 		rail_x = best_x
 		crossings = best
 		if best_cut[0]:
@@ -769,7 +771,8 @@ func _draw_runner(e: Dictionary, pz: Dictionary) -> void:
 			if fmod(t_ + float(e["s"]), 2.4) < 1.4:
 				_shout(at + Vector2(0, -52), e["say"], Color(1.0, 0.95, 0.45))
 		"stop":
-			Sprites.draw_any_cheer(race, design, at, t_, int(e["roll"]))
+			var mid: Vector2 = race._pose(float(e["rs"]), 0.0)["pos"]
+			Sprites.draw_any_cheer(race, design, at, t_, int(e["roll"]), Iso.to_screen(mid, pz["z"]) - at)   # (watching the road)
 		"back":
 			Sprites.draw_person(race, "ped_%s_walk" % design, at, -along, t_ + float(e["s"]), 8.0)
 
@@ -926,6 +929,86 @@ func draw_helicopter(ci: CanvasItem) -> void:
 	elif Sprites.sheet("race_helicopter_tv") != null:   # (the old TV helicopter picture, until the news one's art is in)
 		var pz: Dictionary = race._pose(float(race.riders[0]["s"]) + 6.0, -3.0)
 		Sprites.draw_image(ci, "race_helicopter_tv", Iso.to_screen(pz["pos"], pz["z"]) + Vector2(0.0, -170.0), false, 1.0, 0.8)
+
+
+# ---------------------------------------------------------------------
+# Fans doing their own thing
+# ---------------------------------------------------------------------
+
+const PHONE_SAYS := ["Say cheese!", "Get the shot!", "For the 'gram!", "Smile!", "Live stream!", "Record!", "Hold still!", "Pics or it didn't happen!"]
+const HORN_SAYS := ["HOOOONK!", "PARP PARP!", "HONK HONK!", "TOOOOT!", "BWAAAP!"]
+const FLAG_SAYS := ["Allez!", "Go go go!", "Wave it!", "Colours up!"]
+
+
+## What this fan does as the riders pass, picked from where they stand: "phone" (films you, flash and all), "flag"
+## (waves one), "horn" (blasts an air horn) or "" (just cheers). Only the townsfolk designs with cheer art.
+func fan_act(e: Dictionary, design: String) -> String:
+	if e.has("act"):
+		return e["act"]
+	var act := ""
+	if Sprites.PASS_MOVES.has(design) and Sprites.sheet("ped_%s_cheer" % design) != null:
+		var q := e["pos"] as Vector2
+		var h := int(absf(q.x * 91.0 + q.y * 57.0)) % 100
+		act = "phone" if h < 15 else ("flag" if h < 30 else ("horn" if h < 42 else ""))
+	e["act"] = act
+	return act
+
+
+## A fan with a phone up filming, waving a flag or blowing a horn: their cheer, with the thing in their raised hands.
+## `near`: a rider is right by them, so the phone flashes, the flag waves hard and the horn goes off.
+func draw_fan_act(ci: CanvasItem, e: Dictionary, design: String, b: Vector2, toward: Vector2, near: bool) -> void:
+	var t: float = t_ + (e["pos"] as Vector2).x * 0.37
+	var side := -1.0 if toward.x < 0.0 else 1.0
+	Sprites.draw_cheer(ci, "ped_%s_cheer" % design, b, t, toward)
+	match e["act"]:
+		"phone":
+			var hand := b + Vector2(side * 6.0, -56.0)
+			ci.draw_rect(Rect2(hand + Vector2(-2, -4), Vector2(5, 8)), Iso.OUTLINE)
+			ci.draw_rect(Rect2(hand + Vector2(-1, -3), Vector2(3, 6)), Color(0.55, 0.85, 1.0) if fmod(t, 1.6) > 0.15 else Color.WHITE)
+			var f := fmod(t, 1.1)
+			if near and f < 0.18:   # the flash
+				ci.draw_circle(hand + Vector2(side * 3.0, 0), 7.0 * (1.0 - f / 0.36), Color(1, 1, 0.85, 0.9))
+				if f < 0.04:
+					Sfx.play("click", -14.0, 1.0, 0.1)
+			if near and fmod(t, 5.0) < 1.2:
+				_shout(b + Vector2(0, -74), PHONE_SAYS[int(t / 5.0) % PHONE_SAYS.size()], Color(0.75, 0.92, 1.0))
+		"flag":
+			var base := b + Vector2(side * 7.0, -52.0)
+			var col: Color = e.get("col", Color(0.9, 0.2, 0.2))
+			var top := base + Vector2(0, -24)
+			ci.draw_line(base, top, Iso.OUTLINE, 3.0)
+			ci.draw_line(base, top, Color(0.85, 0.8, 0.7), 1.0)
+			var amp := 3.5 if near else 1.5
+			var pts := PackedVector2Array()
+			for k in 6:
+				pts.append(top + Vector2(side * (k * 3.0), sin(t * (9.0 if near else 5.0) - k * 0.9) * amp + k * 0.2))
+			for k in 5:
+				var lo := top + Vector2(side * ((4 - k) * 3.0), sin(t * (9.0 if near else 5.0) - (4 - k) * 0.9) * amp + 8.0 + (4 - k) * 0.2)
+				pts.append(lo)
+			ci.draw_colored_polygon(pts, col)
+			ci.draw_polyline(pts + PackedVector2Array([pts[0]]), Iso.OUTLINE, 1.0)
+			if near and fmod(t, 6.0) < 1.0:
+				_shout(b + Vector2(0, -88), FLAG_SAYS[int(t / 6.0) % FLAG_SAYS.size()], Color(1.0, 0.95, 0.5))
+		"horn":
+			var m := b + Vector2(side * 5.0, -41.0)
+			var blasting: bool = near and fmod(t, 3.0) < 0.7
+			if blasting and not e.get("honked", false):
+				e["honked"] = true
+				Sfx.play("horn", -6.0, 0.9 + fposmod((e["pos"] as Vector2).y * 0.01, 0.3), 0.05)
+			elif not near:
+				e["honked"] = false
+			elif fmod(t, 3.0) >= 0.7:
+				e["honked"] = false
+			ci.draw_line(m, m + Vector2(side * 9.0, -3.0), Iso.OUTLINE, 5.0)
+			ci.draw_line(m, m + Vector2(side * 9.0, -3.0), Color(0.9, 0.2, 0.15), 3.0)
+			ci.draw_line(m + Vector2(side * 9.0, -3.0), m + Vector2(side * 12.0, -4.0), Iso.OUTLINE, 6.0)
+			ci.draw_line(m + Vector2(side * 9.0, -3.0), m + Vector2(side * 12.0, -4.0), Color(0.95, 0.85, 0.3), 4.0)
+			if blasting:
+				for k in 3:
+					var r := 5.0 + k * 4.0
+					var a0 := -0.8 if side > 0.0 else PI - 0.8
+					ci.draw_arc(m + Vector2(side * 14.0, -4.0), r, a0, a0 + 1.6, 8, Color(1, 1, 1, 0.7 - k * 0.2), 1.0)
+				_shout(b + Vector2(0, -74), HORN_SAYS[int(t) % HORN_SAYS.size()], Color(1.0, 0.85, 0.35))
 
 
 func _shout(at: Vector2, text: String, col: Color) -> void:

@@ -100,6 +100,8 @@ func _ready() -> void:
 			_debug_shot()
 		"race_shot":
 			_debug_race_shot()
+		"race_at":
+			_debug_race_at()
 		"readme":
 			_debug_readme()
 		"powerups":
@@ -1351,7 +1353,7 @@ func _debug_animals() -> void:
 	Game.money = maxi(Game.money, 1000)
 	_start_race(0)
 	await get_tree().create_timer(0.3).timeout
-	var kinds := ["bear", "deer", "moose", "goat", "marmot", "rabbit", "squirrel", "fox", "elk", "wolf", "raccoon", "hedgehog", "chipmunk", "skunk", "bighorn", "badger", "mountain_lion", "porcupine", "otter", "beaver", "coyote", "ram_lamb"]
+	var kinds := ["bear", "deer", "moose", "goat", "marmot", "rabbit", "squirrel", "fox", "elk", "wolf", "raccoon", "hedgehog", "chipmunk", "skunk", "bighorn", "badger", "mountain_lion", "porcupine", "otter", "beaver", "coyote", "ram_lamb", "boar", "lynx", "fawn", "hare", "llama", "ermine"]
 	var s0 := float(race.riders[0]["s"]) + 4.0
 	for look in ["idle", "run", "roar"]:
 		race.animals.clear()
@@ -1535,6 +1537,41 @@ func _debug_race_shot() -> void:
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png("%s/race_%02d.png" % [out, k])
 	if backup != "" and not Game.no_save:   # saving off: nothing was written, and the file may now be newer than our copy
+		var f := FileAccess.open(Game.SAVE_PATH, FileAccess.WRITE)
+		f.store_string(backup)
+		f.close()
+	get_tree().quit()
+
+
+## Dev helper: PIZZA_DEBUG=race_at PIZZA_COURSE=n PIZZA_SPOTS="s,s,x0,..." [PIZZA_OUT=dir] [PIZZA_WAIT=seconds] saves a race
+## screenshot with the bunch at each spot (metres along the course; "x<k>" is level crossing k with a train rolling over it).
+## The player's save file is put back afterwards.
+func _debug_race_at() -> void:
+	Trainer._autostart_clock = 0.0
+	var backup := FileAccess.get_file_as_string(Game.SAVE_PATH)
+	var out := OS.get_environment("PIZZA_OUT") if OS.has_environment("PIZZA_OUT") else "user://shots"
+	DirAccess.make_dir_recursive_absolute(out)
+	var wait := OS.get_environment("PIZZA_WAIT").to_float() if OS.has_environment("PIZZA_WAIT") else 0.9
+	_start_game()
+	Game.money = maxi(Game.money, 1000)
+	_start_race(OS.get_environment("PIZZA_COURSE").to_int())
+	Input.action_press("pedal")
+	var k := 0
+	for spot in OS.get_environment("PIZZA_SPOTS").split(","):
+		var at := 0.0
+		if spot.begins_with("x"):
+			var c: Dictionary = race.life.crossings[spot.substr(1).to_int()]
+			at = float(c["s"]) - 7.0
+			race.life.t_ = (float(c["y"]) - 5.5 - race.life.rail_y0) / race.life.TRAIN_SPEED
+		else:
+			at = spot.to_float()
+		race.debug_place(at)
+		cam.position = race.cam_target()
+		await get_tree().create_timer(wait).timeout
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png("%s/at_%02d.png" % [out, k])
+		k += 1
+	if backup != "" and not Game.no_save:
 		var f := FileAccess.open(Game.SAVE_PATH, FileAccess.WRITE)
 		f.store_string(backup)
 		f.close()

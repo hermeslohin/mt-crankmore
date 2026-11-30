@@ -1838,12 +1838,12 @@ func _build_road_geometry() -> void:
 
 ## What each kind of animal does (see _step_animals): the skittish ones bolt when a rider gets close, some dash across
 ## the course, others stand and watch, and deer-like animals come in small herds.
-const FLEERS := ["deer", "fox", "squirrel", "rabbit", "elk", "wolf", "raccoon", "hedgehog", "chipmunk", "skunk", "otter", "coyote"]
-const SMALL_FLEERS := ["squirrel", "rabbit", "hedgehog", "chipmunk", "skunk", "otter"]
-const CROSSERS := ["deer", "fox", "squirrel", "elk", "wolf", "raccoon", "coyote"]
-const WATCHERS := {"goat": "MEHH!", "marmot": "EEP!", "moose": "HRRMPH", "bighorn": "BAAH!", "badger": "HISS!", "mountain_lion": "HSSSS!", "porcupine": "RATTLE", "beaver": "THWAP!"}
-const HERDERS := ["deer", "goat", "elk", "bighorn", "ram_lamb"]
-const LITTLE := ["rabbit", "squirrel", "marmot", "hedgehog", "chipmunk", "skunk", "otter", "ram_lamb"]
+const FLEERS := ["deer", "fox", "squirrel", "rabbit", "elk", "wolf", "raccoon", "hedgehog", "chipmunk", "skunk", "otter", "coyote", "fawn", "hare", "ermine", "lynx"]
+const SMALL_FLEERS := ["squirrel", "rabbit", "hedgehog", "chipmunk", "skunk", "otter", "hare", "ermine"]
+const CROSSERS := ["deer", "fox", "squirrel", "elk", "wolf", "raccoon", "coyote", "fawn", "hare", "lynx"]
+const WATCHERS := {"goat": "MEHH!", "marmot": "EEP!", "moose": "HRRMPH", "bighorn": "BAAH!", "badger": "HISS!", "mountain_lion": "HSSSS!", "porcupine": "RATTLE", "beaver": "THWAP!", "boar": "OINK!", "llama": "HWEEE!"}
+const HERDERS := ["deer", "goat", "elk", "bighorn", "ram_lamb", "fawn", "llama"]
+const LITTLE := ["rabbit", "squirrel", "marmot", "hedgehog", "chipmunk", "skunk", "otter", "ram_lamb", "hare", "ermine"]
 const FLEE_SPEED := {"deer": 4.0, "fox": 3.5, "rabbit": 3.0, "squirrel": 2.5, "elk": 4.0, "wolf": 3.8, "raccoon": 3.0, "hedgehog": 2.0, "chipmunk": 3.0, "skunk": 2.5, "otter": 3.0, "coyote": 3.8}
 const CROSS_SPEED := {"deer": 4.5, "fox": 4.0, "squirrel": 3.0, "elk": 4.5, "wolf": 4.2, "raccoon": 3.4, "coyote": 4.2}
 
@@ -1861,17 +1861,17 @@ func _build_animals(rng: RandomNumberGenerator) -> void:
 		var kind := ""
 		var r := rng.randf()
 		if paved():   # gardens and verges: no bears, moose or mountain goats
-			kind = ["squirrel", "squirrel", "rabbit", "fox", "raccoon", "hedgehog", "chipmunk", "deer"][rng.randi() % 8]
+			kind = ["squirrel", "squirrel", "rabbit", "fox", "raccoon", "hedgehog", "chipmunk", "deer", "hare", "fawn"][rng.randi() % 10]
 		elif s - last_bear > 1200.0 and f < 0.85:
 			kind = "bear"
 		elif _near_ford(s, 45.0) and rng.randf() < 0.5:
 			kind = "moose" if rng.randf() < 0.5 else "elk"
 		elif f > 0.75:
-			kind = "goat" if r < 0.25 else ("marmot" if r < 0.45 else ("bighorn" if r < 0.65 else ("badger" if r < 0.8 else ("bear" if r < 0.9 else "deer"))))
+			kind = "goat" if r < 0.2 else ("marmot" if r < 0.36 else ("bighorn" if r < 0.52 else ("badger" if r < 0.64 else ("llama" if r < 0.72 else ("ermine" if r < 0.8 else ("lynx" if r < 0.85 else ("bear" if r < 0.92 else "deer")))))))
 		else:
 			for w in [["deer", 0.2], ["bear", 0.1], ["rabbit", 0.1], ["squirrel", 0.1], ["fox", 0.07], ["moose", 0.05], ["goat", 0.08], ["elk", 0.1],
 					["wolf", 0.05], ["raccoon", 0.05], ["hedgehog", 0.04], ["chipmunk", 0.04], ["skunk", 0.04],
-					["coyote", 0.04], ["otter", 0.03], ["beaver", 0.03], ["porcupine", 0.03], ["ram_lamb", 0.03], ["mountain_lion", 0.02]]:
+					["coyote", 0.04], ["otter", 0.03], ["beaver", 0.03], ["porcupine", 0.03], ["ram_lamb", 0.03], ["mountain_lion", 0.02], ["boar", 0.05], ["hare", 0.05], ["fawn", 0.05], ["lynx", 0.02]]:
 				r -= float(w[1])
 				if r <= 0.0:
 					kind = w[0]
@@ -3736,7 +3736,13 @@ func _draw_deco(e: Dictionary) -> void:
 			if design != "":
 				# right by you, fans switch to one of their other cheers (Sprites.PASS_MOVES), each their own
 				var by_you: bool = _sdist(float(riders[0]["s"]), float(e["s"])) < 12.0
-				Sprites.draw_any_cheer(self, design, b, t_ + (e["pos"] as Vector2).x * 0.37, int((e["pos"] as Vector2).x * 7.0) + 1 if by_you else 0)
+				# they watch the road, not the camera: the way from where they stand to the middle of it
+				if not e.has("look"):
+					e["look"] = Iso.to_screen(_pose(float(e["s"]), 0.0)["pos"], e["z"]) - b
+				if life != null and life.fan_act(e, design) != "":
+					life.draw_fan_act(self, e, design, b, e["look"], by_you)
+				else:
+					Sprites.draw_any_cheer(self, design, b, t_ + (e["pos"] as Vector2).x * 0.37, int((e["pos"] as Vector2).x * 7.0) + 1 if by_you else 0, e["look"])
 		"snowman":
 			Season.snowman(self, Iso.to_screen(e["pos"], e["z"]), e["sd"])
 		"skier":
@@ -3887,7 +3893,7 @@ func _shadow(c: Vector2, w: float) -> void:
 ## Shadow width (px) under each animal, about its body length.
 const ANIMAL_SHADOW := {"bear": 24.0, "deer": 22.0, "moose": 26.0, "goat": 14.0, "marmot": 9.0, "rabbit": 9.0, "squirrel": 9.0, "fox": 17.0,
 	"elk": 26.0, "wolf": 18.0, "raccoon": 12.0, "hedgehog": 8.0, "chipmunk": 8.0, "skunk": 10.0, "bighorn": 18.0, "badger": 13.0,
-	"mountain_lion": 22.0, "porcupine": 10.0, "otter": 13.0, "beaver": 12.0, "coyote": 17.0, "ram_lamb": 11.0}
+	"mountain_lion": 22.0, "porcupine": 10.0, "otter": 13.0, "beaver": 12.0, "coyote": 17.0, "ram_lamb": 11.0, "boar": 18.0, "lynx": 15.0, "fawn": 14.0, "hare": 11.0, "llama": 20.0, "ermine": 8.0}
 
 
 ## An animal from its sheets (art/animal_<kind>_idle.png and _run.png; the bear also _roar.png), facing right and
@@ -3902,6 +3908,9 @@ func _draw_animal(a: Dictionary) -> void:
 	elif kind == "bear" and a["state"] == "swipe" and Sprites.sheet("animal_bear_swipe") != null:
 		look = "swipe"
 	var tint := Color(0.5, 0.46, 0.46) if kind == "bear" and a["dark"] else Color.WHITE
+	if kind != "bear" and not kind in ["goat", "ermine", "skunk", "wolf"]:   # (no two of a kind quite alike: darker, paler or redder coats)
+		var v := int(absf((a["home"] as Vector2).x * 53.0 + (a["home"] as Vector2).y * 31.0)) % 3
+		tint = [Color(0.8, 0.76, 0.74), Color(1.08, 1.04, 0.98), Color(1.1, 0.92, 0.84)][v] if a.get("dark", false) or a.get("stag", false) else Color.WHITE
 	_shadow(base, ANIMAL_SHADOW.get(kind, 14.0))
 	var t := float(a["sw"]) if look == "swipe" else t_ + float(a["phase"])   # the swipe plays once, from the start
 	var fps := 14.0 if look == "run" else (_swipe_fps() if look == "swipe" else 8.0)

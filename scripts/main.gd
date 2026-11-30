@@ -1604,6 +1604,35 @@ func _debug_video() -> void:
 	match OS.get_environment("PIZZA_SCENE"):
 		"title":
 			await get_tree().create_timer(secs).timeout
+		"event", "challenge", "powerup", "er":
+			Game.money = maxi(Game.money, 420)
+			_start_game()
+			Input.action_press("pedal")
+			await get_tree().create_timer(1.5).timeout
+			match OS.get_environment("PIZZA_SCENE"):
+				"event":
+					city.events.near = 2.5
+					city.events.far = 5.0
+					city.events.allow_in_view = true
+					city.events.next_t = 999.0
+					city.events.events.clear()
+					city.events.start(OS.get_environment("PIZZA_EVENT"))
+				"challenge":
+					city.start_challenge(OS.get_environment("PIZZA_CHALLENGE"))
+				"powerup":
+					var r: Dictionary = city.rival_state[0]
+					r["pos"] = city.p_pos + city.p_fwd * 1.6
+					r["path"] = []
+					r["state"] = "idle"
+					r["idle"] = 99.0
+					r["stun"] = 0.0
+					city.pu = OS.get_environment("PIZZA_PU")
+					await get_tree().create_timer(1.0).timeout
+					city._use_powerup(-1)
+				"er":
+					await get_tree().create_timer(1.5).timeout
+					city._hit_by_car({"speed": 0.0})
+			await get_tree().create_timer(secs).timeout
 		"town", "hotrod":
 			Game.money = maxi(Game.money, 420)
 			_start_game()
@@ -1612,11 +1641,16 @@ func _debug_video() -> void:
 				await get_tree().create_timer(1.5).timeout
 				city.start_challenge("race")
 			else:
-				while city.orders.is_empty():
+				var waited := 0
+				while city.orders.is_empty() and waited < 300:   # (the time out is for the odd season that never rings the phone)
 					await get_tree().process_frame
-				city.place_on(city.shops[city.orders[0]["shop"]])
-				while city.carry.is_empty():
-					await get_tree().process_frame
+					waited += 1
+				if not city.orders.is_empty():
+					city.place_on(city.shops[city.orders[0]["shop"]])
+					waited = 0
+					while city.carry.is_empty() and waited < 300:
+						await get_tree().process_frame
+						waited += 1
 			await get_tree().create_timer(secs).timeout
 		"race":
 			Game.money = maxi(Game.money, 1000)
@@ -1632,6 +1666,11 @@ func _debug_video() -> void:
 				for an in race.animals:
 					if an["kind"] == "bear":
 						at = float(an["s"]) - 14.0
+						break
+			elif spot in ["jump", "log", "ford"]:
+				for ob in race.obstacles:
+					if ob["kind"] == spot:
+						at = float(ob["s"]) - (22.0 if spot == "jump" else 16.0)
 						break
 			elif spot != "":
 				at = spot.to_float()

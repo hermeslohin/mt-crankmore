@@ -290,3 +290,8 @@ The macOS export needs `textures/vram_compression/import_s3tc_bptc=true` (alread
 ## The website
 
 `docs/` is the game's site on GitHub Pages, published from `docs/` on the `dev` branch (switch it to `main` in the repository's Pages settings once `main` has it): `index.html` is the home page. `.nojekyll` makes Pages serve the files as they are, so the Markdown documents in `docs/` (this one and `difficulty.md`, balance and formulas) are read on GitHub rather than on the site. The screenshots are the README's: regenerate them with `PIZZA_DEBUG=readme`.
+
+
+## The trailer
+
+`docs/trailer.mp4` (shown on the website) was cut from footage recorded by the game itself: `PIZZA_DEBUG=video PIZZA_SCENE=town|night|event|challenge|powerup|er|race|shop PIZZA_SECS=n` plays one scene and quits, run as `godot --display-driver wayland --path . --write-movie out.avi --fixed-fps 30 --resolution 1280x720` (`PIZZA_COURSE`, `PIZZA_SPOTS` (metres, `x<k>` a level crossing with a train, `bear`, `jump`, `log`, `ford`), `PIZZA_EVENT`, `PIZZA_CHALLENGE`, `PIZZA_PU`, `PIZZA_BIKE`, `PIZZA_TIME`, `PIZZA_WEATHER` and `PIZZA_SEASON` steer it; a recording is about 15 MB a second, so keep them short). The score is `python3 tools/make_trailer_music.py out.wav`: 140 bpm, 106 bars, built from the game's own synth voices. The cuts land on its bars (1.714 s) and were assembled with ffmpeg (`drawtext` for the captions, set in Press Start 2P and Nunito).

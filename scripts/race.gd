@@ -2396,6 +2396,10 @@ func _terrain_events(k: int, delta: float) -> void:
 					kick_t = 1.2
 					if randf() < 0.3:
 						Talk.say_random("race_log")
+	# nobody rides through a train: whoever meets one on the crossing is knocked off their bike
+	if life != null and life.rail_x >= 0.0 and float(r["down"]) <= 0.0 and not r["done"] and float(r["air"]) <= 0.0 \
+			and life.train_hits(_pose(r["s"], r["lat"])["pos"]):
+		_train_hit(k)
 
 
 func _pop(k: int, text: String, col: Color) -> void:
@@ -2625,6 +2629,26 @@ func _knock_down(k: int, secs: float, by: int, how: String) -> void:
 		_say(r, "pu_ouch", true)
 
 
+const TRAIN_DOWN := 8.0       # seconds a rival is down after the train hits them (you get the medics instead: BEAR_DOWN)
+
+
+## Rider `k` rode into the train: knocked off. The rivals pick themselves up after TRAIN_DOWN seconds; you lie there
+## while the paramedics wheel your bike away and bring a new one (the same rescue as the bear's, see _step_patrol).
+func _train_hit(k: int) -> void:
+	var r: Dictionary = riders[k]
+	r["down"] = BEAR_DOWN if r["player"] else TRAIN_DOWN
+	r["fall"] = 0.0
+	r["socks"] = 0.0
+	r["v"] = float(r["v"]) * 0.3
+	_pop(k, "CRASH!", Color(1.0, 0.5, 0.35))
+	if r["player"]:
+		Sfx.play("car_hit")
+		patrol = {"t": 0.0, "st": {}, "st2": {}, "who": "paramedic"}
+		Game.toast.emit("You rode into the train! The paramedics are on the way...", Color(1.0, 0.45, 0.3))
+	else:
+		_say(r, "rival_crash", true)
+
+
 ## The bear caught you: you wipe out and are down BEAR_DOWN seconds while the ski patrol swaps your bike for a new
 ## one (see _patrol_at). The bike is replaced, so it isn't damaged.
 func _bear_wipeout() -> void:
@@ -2664,7 +2688,7 @@ func _step_patrol(delta: float) -> void:
 	if float(me["down"]) <= 0.0 and t > _sp_leave() + SP_WALK:
 		patrol = {}
 	elif t >= _sp_back() and t < _sp_back() + delta:
-		Game.toast.emit("Ski patrol brought you a new bike!", Color(0.5, 1.0, 0.5))
+		Game.toast.emit("The paramedics brought you a new bike!" if patrol.get("who", "") == "paramedic" else "Ski patrol brought you a new bike!", Color(0.5, 1.0, 0.5))
 
 
 ## Where the patroller stands to pick up or put down the bike: just in front of it (lower on screen), so they're
@@ -2727,9 +2751,20 @@ func _draw_patroller(at: Dictionary) -> void:
 	var stand := _patrol_stand()
 	# on the road where they stand by you, the hillside further out
 	var z := lerpf(float(patrol["bike_z"]), _tz(p), clampf(p.distance_to(stand) / 2.0, 0.0, 1.0))
+	var t: float = patrol["t"] if at["moving"] else 0.0
+	if patrol.get("who", "") == "paramedic":
+		# two paramedics: one carries the bike off and brings the new one, the other stays by you until they go
+		var side := Vector2(-(at["dir"] as Vector2).y, (at["dir"] as Vector2).x).normalized() * 0.7
+		for who in 2:
+			var q := p if who == 0 else p + side
+			var base := Iso.to_screen(q, z).round()
+			_shadow(base, 9.0)
+			var look: String = at["look"]
+			var sheet := "ped_paramedic_carry" if (who == 0 and look == "push" and Sprites.sheet("ped_paramedic_carry") != null) else ("ped_paramedic_walk" if who == 0 else "ped_paramedic_2_walk")
+			Sprites.draw_person(self, sheet, base, at["dir"], t, 10.0, Color.WHITE, patrol["st"] if who == 0 else patrol["st2"])
+		return
 	var base := Iso.to_screen(p, z).round()
 	_shadow(base, 9.0)
-	var t: float = patrol["t"] if at["moving"] else 0.0
 	Sprites.draw_person(self, "ped_ski_patrol_" + str(at["look"]), base, at["dir"], t, 12.0, Color.WHITE, patrol["st"])
 
 

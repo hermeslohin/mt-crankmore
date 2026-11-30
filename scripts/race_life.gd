@@ -40,7 +40,7 @@ const FLYOVER_SPEED := 9.0    # tiles a second
 const FLYOVER_ALT := 190.0    # px up
 const FLYOVER_HALF := 34.0    # tiles: it comes in from this far off to one side of you and goes as far off the other
 const TRAIN_SPEED := 4.5      # tiles per second
-const TRAIN_GAP := 2.6        # tiles between the cars
+const TRAIN_GAP := 1.9        # tiles between the cars
 const TRAIN_CYCLE := 75.0     # seconds between trains
 
 var race                       # the Race node
@@ -376,6 +376,17 @@ func train_y() -> float:
 	if u > run:
 		return -1.0
 	return rail_y0 + u * TRAIN_SPEED
+
+
+## True when the point `p` (world) is on the train: within a car's length of any of its three cars, on the rails.
+func train_hits(p: Vector2) -> bool:
+	var ty := train_y()
+	if ty < 0.0 or absf(p.x - rail_x) > 0.95:
+		return false
+	for k in 3:
+		if absf(p.y - (ty - k * TRAIN_GAP)) < TRAIN_GAP * 0.5 + 0.2:
+			return true
+	return false
 
 
 ## True while a train is close to the crossing at `y`: the lights flash.
@@ -856,7 +867,7 @@ func movers() -> Array:
 			if y < rail_y0 or y > rail_y1:
 				continue
 			var p := Vector2(rail_x, y)
-			out.append([p, _draw_train_car.bind(p, k == 0)])
+			out.append([p, _draw_train_car.bind(p, k == 0, k == 2)])
 	return out
 
 
@@ -913,11 +924,15 @@ func _draw_devil(pz: Dictionary, running: bool) -> void:
 		Sprites.draw_cheer(race, "ped_fan_devil_cheer", at, t_)
 
 
-func _draw_train_car(p: Vector2, loco: bool) -> void:
+func _draw_train_car(p: Vector2, loco: bool, last := false) -> void:
 	var at := Iso.to_screen(p, race._tz(p) + 2.0)
 	race.draw_colored_polygon(PackedVector2Array([at + Vector2(-20, 0), at + Vector2(0, -9), at + Vector2(20, 0), at + Vector2(0, 9)]), Color(0, 0, 0, 0.22))
 	# (the train sheets' rows run in their own order: row 0, the one drawn for a heading of +x, is the view along the rails)
 	Sprites.draw_vehicle(race, "obj_train_loco" if loco else "obj_train_carriage", at + Vector2(0, -6), Vector2(1, 0))
+	if not last:   # the coupling to the car behind: a dark bar and a pair of buffers at the join
+		var join := Iso.to_screen(p + Vector2(0.0, -TRAIN_GAP * 0.5), race._tz(p) + 2.0) + Vector2(0, -4)
+		race.draw_line(join + Vector2(-3, 1.5), join + Vector2(3, -1.5), Iso.OUTLINE, 5.0)
+		race.draw_line(join + Vector2(-3, 1.5), join + Vector2(3, -1.5), Color(0.35, 0.33, 0.38), 3.0)
 	if loco and int(t_ * 2.0) % 4 == 0:
 		_shout(at + Vector2(0, -60), "TOOT TOOT!", Color(1.0, 0.95, 0.5))
 

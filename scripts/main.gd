@@ -102,6 +102,8 @@ func _ready() -> void:
 			_debug_race_shot()
 		"race_at":
 			_debug_race_at()
+		"video":
+			_debug_video()
 		"race_arrow":
 			_debug_race_arrow()
 		"readme":
@@ -1585,6 +1587,68 @@ func _debug_race_arrow() -> void:
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png("%s/race_arrow_%d.png" % [out, k])
 		k += 1
+	if backup != "" and not Game.no_save:
+		var f := FileAccess.open(Game.SAVE_PATH, FileAccess.WRITE)
+		f.store_string(backup)
+		f.close()
+	get_tree().quit()
+
+
+## Dev helper for the trailer: PIZZA_DEBUG=video PIZZA_SCENE=title|town|hotrod|race|shop|menu PIZZA_SECS=n plays one scene for n seconds and
+## quits, meant to be run as `godot --write-movie out.avi --fixed-fps 30` (PIZZA_COURSE and PIZZA_SPOTS as for race_at:
+## the course, and where in it, or "xK" for level crossing K with a train, or "bear"). The player's save file is put back afterwards.
+func _debug_video() -> void:
+	Trainer._autostart_clock = 0.0
+	var backup := FileAccess.get_file_as_string(Game.SAVE_PATH)
+	var secs := OS.get_environment("PIZZA_SECS").to_float() if OS.has_environment("PIZZA_SECS") else 8.0
+	match OS.get_environment("PIZZA_SCENE"):
+		"title":
+			await get_tree().create_timer(secs).timeout
+		"town", "hotrod":
+			Game.money = maxi(Game.money, 420)
+			_start_game()
+			Input.action_press("pedal")
+			if OS.get_environment("PIZZA_SCENE") == "hotrod":
+				await get_tree().create_timer(1.5).timeout
+				city.start_challenge("race")
+			else:
+				while city.orders.is_empty():
+					await get_tree().process_frame
+				city.place_on(city.shops[city.orders[0]["shop"]])
+				while city.carry.is_empty():
+					await get_tree().process_frame
+			await get_tree().create_timer(secs).timeout
+		"race":
+			Game.money = maxi(Game.money, 1000)
+			_start_race(OS.get_environment("PIZZA_COURSE").to_int())
+			Input.action_press("pedal")
+			var spot := OS.get_environment("PIZZA_SPOTS")
+			var at := 0.0
+			if spot.begins_with("x"):
+				var c: Dictionary = race.life.crossings[spot.substr(1).to_int()]
+				at = float(c["s"]) - 12.0
+				race.life.t_ = (float(c["y"]) - 5.5 - 5.0 * race.life.TRAIN_SPEED / 4.0 - race.life.rail_y0) / race.life.TRAIN_SPEED
+			elif spot == "bear":
+				for an in race.animals:
+					if an["kind"] == "bear":
+						at = float(an["s"]) - 14.0
+						break
+			elif spot != "":
+				at = spot.to_float()
+			if at > 0.0:
+				race.debug_place(at)
+			await get_tree().create_timer(secs).timeout
+		"shop", "menu":
+			Game.money = 3000
+			_start_game()
+			_on_interact("bike")
+			var t := 0.0
+			while t < secs:   # (flick down the list so every bike gets its turn)
+				await get_tree().create_timer(0.9).timeout
+				t += 0.9
+				var n: int = hud.menu_cache["items"].size()
+				hud.menu_index = (hud.menu_index + 1) % n
+				hud._rebuild_menu()
 	if backup != "" and not Game.no_save:
 		var f := FileAccess.open(Game.SAVE_PATH, FileAccess.WRITE)
 		f.store_string(backup)

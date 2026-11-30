@@ -118,6 +118,17 @@ func _sprite(name: String, s: float, lat: float, flip := false) -> void:
 	race._put_static(2, {"kind": "sprite", "name": name, "pos": p, "z": race._tz(p), "flip": flip}, [])
 
 
+## A crowd barrier along the road from `s0` to `s1` metres, `lat` tiles off the middle: drawn from its two ends (Race._draw_fence),
+## so each panel lies along the way the road goes there and a run of them bends round the curves with it.
+func _fence(s0: float, s1: float, lat: float) -> void:
+	var a: Vector2 = race._pose(s0, lat)["pos"]
+	var b: Vector2 = race._pose(s1, lat)["pos"]
+	var m := (a + b) * 0.5
+	if race.behind_house(m, race._tz(m)):
+		return
+	race._put_static(2, {"kind": "fence", "pos": m, "z": race._tz(m), "a": a, "b": b}, [])
+
+
 func _fan(s: float, lat: float, rng: RandomNumberGenerator, design := "") -> void:
 	var p: Vector2 = race._pose(s, lat)["pos"]
 	if race.behind_house(p, race._tz(p)):
@@ -141,8 +152,8 @@ func _build_start_finish(rng: RandomNumberGenerator, length: float) -> void:
 		_sprite("race_bunting_flags", base - dir * 6.0, -2.3 - g, true)
 		var s := base - dir * 12.0
 		for k in 8:
-			_sprite("race_crowd_barrier", s + dir * k * 4.0, 1.45 + g)
-			_sprite("race_crowd_barrier", s + dir * k * 4.0, -1.45 - g, true)
+			_fence(s + dir * (k * 4.0 - 2.0), s + dir * (k * 4.0 + 2.0), 1.45 + g)
+			_fence(s + dir * (k * 4.0 - 2.0), s + dir * (k * 4.0 + 2.0), -1.45 - g)
 			if k % 2 == 0:
 				_fan(s + dir * k * 4.0 + 1.0, 2.1 + g, rng)
 				_fan(s + dir * k * 4.0 + 2.0, -2.1 - g, rng)
@@ -159,7 +170,7 @@ func _build_crit_crowd(rng: RandomNumberGenerator, length: float) -> void:
 		if race._rd(race._pose(s, lat)["pos"]) < clear + g:
 			return
 		if barrier:
-			_sprite("race_crowd_barrier", s, lat, lat < 0.0)
+			_fence(s - 2.0, s + 2.0, lat)
 		else:
 			_fan(s, lat, rng)
 	var s := 50.0

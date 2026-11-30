@@ -3703,8 +3703,6 @@ func _draw_deco(e: Dictionary) -> void:
 			_draw_board(e)
 		"sprite":
 			Sprites.draw_image(self, e["name"], Iso.to_screen(e["pos"], e["z"]), e.get("flip", false))
-		"fence":
-			_draw_fence(e)
 		"crossing":
 			life.draw_crossing(self, e)
 		"chevron":
@@ -3807,32 +3805,6 @@ func night_lights() -> Array:
 
 func _sp(p: Dictionary, lift: float = 0.0) -> Vector2:
 	return Iso.to_screen(p["pos"], float(p["z"]) + 1.8 + lift)
-
-
-## One panel of crowd barrier (see RaceLife._fence): two posts, two rails and the bars between, standing on the ground from
-## its end `a` to its end `b`, so it lies along the road however the road runs.
-const FENCE_H := 15.0
-func _draw_fence(e: Dictionary) -> void:
-	var pa: Vector2 = e["a"]
-	var pb: Vector2 = e["b"]
-	var a := Iso.to_screen(pa, _tz(pa))
-	var b := Iso.to_screen(pb, _tz(pb))
-	var metal := Color(0.78, 0.76, 0.86)
-	var shade := Color(0.55, 0.53, 0.66)
-	var up := Vector2(0.0, -FENCE_H)
-	draw_line(a + Vector2(0, 1), b + Vector2(0, 1), Color(0, 0, 0, 0.14), 3.0)   # (its shadow)
-	for k in 1:
-		for f in [0.25, 0.5, 0.75]:
-			var q := a.lerp(b, f)
-			draw_line(q, q + up, Iso.OUTLINE, 3.0)
-			draw_line(q, q + up, shade, 1.0)
-	for off in [Vector2(0, -3.5), up]:   # the two rails
-		draw_line(a + off, b + off, Iso.OUTLINE, 4.0)
-		draw_line(a + off, b + off, metal, 2.0)
-	for q in [a, b]:   # the posts, a little taller, with a foot
-		draw_line(q + Vector2(0, 1), q + up + Vector2(0, -3), Iso.OUTLINE, 5.0)
-		draw_line(q + Vector2(0, 1), q + up + Vector2(0, -3), metal, 3.0)
-		draw_line(q + Vector2(-3, 1), q + Vector2(3, 1), Iso.OUTLINE, 3.0)
 
 
 func _draw_obstacle(ob: Dictionary) -> void:

@@ -118,15 +118,20 @@ func _sprite(name: String, s: float, lat: float, flip := false) -> void:
 	race._put_static(2, {"kind": "sprite", "name": name, "pos": p, "z": race._tz(p), "flip": flip}, [])
 
 
-## A crowd barrier along the road from `s0` to `s1` metres, `lat` tiles off the middle: drawn from its two ends (Race._draw_fence),
-## so each panel lies along the way the road goes there and a run of them bends round the curves with it.
+## A crowd barrier panel on the road from `s0` to `s1` metres, `lat` tiles off the middle: the sprite of the barrier seen along the
+## way the road runs there (art/race_fence_x|y|h|v.png: along world +x, along +y, and the two diagonals that look flat
+## across and end-on to the screen), so a run of them follows the road round its bends.
 func _fence(s0: float, s1: float, lat: float) -> void:
 	var a: Vector2 = race._pose(s0, lat)["pos"]
 	var b: Vector2 = race._pose(s1, lat)["pos"]
 	var m := (a + b) * 0.5
 	if race.behind_house(m, race._tz(m)):
 		return
-	race._put_static(2, {"kind": "fence", "pos": m, "z": race._tz(m), "a": a, "b": b}, [])
+	var view: String = ["x", "v", "y", "h"][posmod(roundi((b - a).angle() / (PI / 4.0)), 4)]
+	var name := "race_fence_" + view
+	if Sprites.sheet(name) == null:
+		return
+	race._put_static(2, {"kind": "sprite", "name": name, "pos": m, "z": race._tz(m), "flip": false}, [])
 
 
 func _fan(s: float, lat: float, rng: RandomNumberGenerator, design := "") -> void:
@@ -911,7 +916,8 @@ func _draw_devil(pz: Dictionary, running: bool) -> void:
 func _draw_train_car(p: Vector2, loco: bool) -> void:
 	var at := Iso.to_screen(p, race._tz(p) + 2.0)
 	race.draw_colored_polygon(PackedVector2Array([at + Vector2(-20, 0), at + Vector2(0, -9), at + Vector2(20, 0), at + Vector2(0, 9)]), Color(0, 0, 0, 0.22))
-	Sprites.draw_vehicle(race, "obj_train_loco" if loco else "obj_train_carriage", at + Vector2(0, -6), Vector2(0, 1))
+	# (the train sheets' rows run in their own order: row 0, the one drawn for a heading of +x, is the view along the rails)
+	Sprites.draw_vehicle(race, "obj_train_loco" if loco else "obj_train_carriage", at + Vector2(0, -6), Vector2(1, 0))
 	if loco and int(t_ * 2.0) % 4 == 0:
 		_shout(at + Vector2(0, -60), "TOOT TOOT!", Color(1.0, 0.95, 0.5))
 

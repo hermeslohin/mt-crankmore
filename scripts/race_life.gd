@@ -18,6 +18,9 @@ extends RefCounted
 
 const RACE_FANS := ["fan_sign", "fan_flag", "fan_cowbell", "fan_highfive_kid"]
 const FAN_SHOUTS := ["ALLEZ!", "GO GO GO!", "Dig deep!", "Venga!", "Allez allez!", "You got this!", "Hup hup!", "Pedal!",
+	"More cowbell!", "Cramp later!", "Up! Up! UP!", "Smile for mum!", "You look awful! GO!", "Free pizza up top!",
+	"Legs are lying!", "Suffer, darling!", "Eat the hill!", "Pain is weakness!", "Nice socks!", "Is that a cape?!",
+	"Pedal, pizza kid!", "Who needs knees?",
 	"Vamos!", "Forza!", "Go Rookie!", "Faster!", "Legs! Legs! Legs!", "Don't stop!", "Looking strong!", "Lovely!", "Eat their dust!",
 	"Hang on!", "Smash it!", "Bravo!", "Chapeau!", "Up up up!", "Hot pizza!", "Nearly there!", "Send it!", "Woo!", "Pepperoni power!"]
 const RUN_CHANCE := 0.45      # share of the roadside fans who run along with you as you go by

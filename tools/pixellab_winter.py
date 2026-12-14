@@ -37,12 +37,16 @@ def snow(name, force=False):
         return 'kept'
     im = Image.open(src).convert('RGBA')
     if not os.path.exists(cached) or force:
-        if max(im.size) > 512 or min(im.size) < 32:
+        if max(im.size) > 512 or im.height > 4 * im.width:   # too big, or a sheet of views
             return 'skipped (size %dx%d)' % im.size
         desc = BUILDING if name.startswith('building_') or name == 'hospital' else THING
+        # small pictures go in the middle of a canvas of at least 48x48 (PixelLab wants 32 or more), cropped back after
+        pw, ph = max(im.width, 48), max(im.height, 48)
+        pad = Image.new('RGBA', (pw, ph), (0, 0, 0, 0))
+        pad.alpha_composite(im, ((pw - im.width) // 2, (ph - im.height) // 2))
         r = api('POST', '/edit-images-v2', {'method': 'edit_with_text',
-                                            'edit_images': [{'image': enc(im), 'width': im.width, 'height': im.height}],
-                                            'image_size': {'width': im.width, 'height': im.height},
+                                            'edit_images': [{'image': enc(pad), 'width': pw, 'height': ph}],
+                                            'image_size': {'width': pw, 'height': ph},
                                             'description': desc, 'no_background': True})
         import time
         while True:
@@ -56,6 +60,10 @@ def snow(name, force=False):
         os.makedirs(CACHE, exist_ok=True)
         res.save(cached)
     res = hard_alpha(Image.open(cached).convert('RGBA'))
+    pw, ph = max(im.width, 48), max(im.height, 48)
+    if (pw, ph) != im.size:
+        res = res.resize((pw, ph), Image.NEAREST).crop(((pw - im.width) // 2, (ph - im.height) // 2,
+                                                         (pw - im.width) // 2 + im.width, (ph - im.height) // 2 + im.height))
     if res.size != im.size:
         res = res.resize(im.size, Image.NEAREST)
     res.save(out)

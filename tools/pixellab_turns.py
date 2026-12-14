@@ -17,7 +17,7 @@ cached under ~/.cache/mt-crankmore/pixellab/, so a run that stops part way picks
 """
 import argparse, base64, glob, io, json, os, re, sys, threading, time, urllib.error, urllib.request
 from concurrent.futures import ThreadPoolExecutor
-from PIL import Image
+from PIL import Image, ImageFilter
 
 ART = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'art')
 CACHE = os.path.expanduser('~/.cache/mt-crankmore/pixellab')
@@ -125,6 +125,54 @@ def despeckle(im, keep=15):
     return im
 
 
+def palette(*ims):
+    cols = set()
+    for im in ims:
+        for c in im.getdata():
+            if c[3] >= 128:
+                cols.add(c[:3])
+    return list(cols)
+
+
+def drop_foreign_light(im, pal, light=200, far=40):
+    """Clears pale pixels in colours the rider's own art doesn't have: PixelLab's white swooshes and motion arcs."""
+    px = im.load()
+    near = {}
+    for y in range(im.height):
+        for x in range(im.width):
+            r, g, b, a = px[x, y]
+            if a == 0 or (r + g + b) / 3 < light:
+                continue
+            k = (r, g, b)
+            if k not in near:
+                near[k] = min((r - q[0]) ** 2 + (g - q[1]) ** 2 + (b - q[2]) ** 2 for q in pal) if pal else 0
+            if near[k] > far * far:
+                px[x, y] = (0, 0, 0, 0)
+    return im
+
+
+def mask_clip(im, ref, grow=3):
+    """Clears everything outside `ref`'s silhouette grown by `grow` px (but never above its top): a turn or a pedal
+    stroke stays inside the shapes it's made from, and PixelLab's swooshes, arcs and flying bits fall outside."""
+    m = ref.getchannel('A').point(lambda a: 255 if a >= 128 else 0).filter(ImageFilter.MaxFilter(2 * grow + 1))
+    box = ref.getbbox()
+    top = box[1] if box else 0
+    mp = m.load()
+    px = im.load()
+    for y in range(im.height):
+        for x in range(im.width):
+            if px[x, y][3] and (mp[x, y] == 0 or y < top):
+                px[x, y] = (0, 0, 0, 0)
+    return despeckle(im)
+
+
+def mask_spill(im, ref, grow=2):
+    """Pixels of `im` outside `ref`'s silhouette grown by `grow` px."""
+    m = ref.getchannel('A').point(lambda a: 255 if a >= 128 else 0).filter(ImageFilter.MaxFilter(2 * grow + 1)).load()
+    a = im.getchannel('A').load()
+    return sum(1 for y in range(im.height) for x in range(im.width) if a[x, y] >= 128 and m[x, y] == 0)
+
+
 def clip_to(im, still, margin=3):
     """Clears everything outside the still's outline (grown by `margin`): pedalling moves legs, not the whole rider,
     and PixelLab now and then adds motion lines or something flying off the bag."""
@@ -163,13 +211,15 @@ def strip_cached(path, frames, f, make, dry=False, check=None):
     (another seed), up to 3 more times, keeping the best."""
     if dry:
         return make(0)
+    first = 0
     if os.path.exists(path):
         im = Image.open(path).convert('RGBA')
         if im.width == frames * f:
             out = [im.crop((i * f, 0, (i + 1) * f, f)) for i in range(frames)]
             if check is None or not check(out):
                 return out
-    out = make(0)
+            first = 404   # (seed 0 made the one in the cache)
+    out = make(first)
     if check is not None:
         tries = [out]
         for seed in (101, 202, 303):
@@ -177,7 +227,7 @@ def strip_cached(path, frames, f, make, dry=False, check=None):
                 break
             out = make(seed)
             tries.append(out)
-        out = min(tries, key=spill)
+        out = min(tries, key=lambda st: (check(st), spill(st)))
     st = Image.new('RGBA', (frames * f, f))
     for i, im in enumerate(out):
         st.paste(im, (i * f, 0))
@@ -210,7 +260,9 @@ def make_turns(name, main, f, dry):
             # the frames strictly between the two views, INB of them evenly spaced
             mid = imgs[1:-1] if len(imgs) > 2 else imgs
             return [mid[min(len(mid) - 1, round((j + 1) * (len(mid) + 1) / (INB + 1)) - 1)] for j in range(INB)]
-        return strip_cached(os.path.join(cache, 'turn_r%d.png' % k), INB, f, gen, dry)
+        both = Image.alpha_composite(cell(main, 0, k, f), cell(main, 0, (k + 1) % DIRS, f))
+        return strip_cached(os.path.join(cache, 'turn_r%d.png' % k), INB, f, gen, dry,
+                            lambda st: max(mask_spill(im, both) for im in st) > 25)
 
     with ThreadPoolExecutor(4) as ex:
         rows = list(ex.map(one, range(DIRS)))
@@ -220,7 +272,7 @@ def make_turns(name, main, f, dry):
         a, b = cell(main, 0, k, f), cell(main, 0, (k + 1) % DIRS, f)
         both = Image.alpha_composite(a, b)
         for j, im in enumerate(r):
-            t.paste(clip_to(im.copy(), both), (j * f, k * f))
+            t.paste(mask_clip(im.copy(), both, 2), (j * f, k * f))
     return t
 
 
@@ -259,10 +311,10 @@ def do_sheet(name, pool, dry):
             imgs[0] = still   # frame 0 is the still itself
             return imgs
         strip = strip_cached(os.path.join(cache, 'pedal_r%d_%d.png' % (k, j)), frames, f, gen, dry,
-                             lambda st: spill(st) > 12)
+                             lambda st: st[0].tobytes() != still.tobytes())   # made from another still: make again
         with _lock:
             for i, im in enumerate(strip):
-                out.paste(im if i == 0 else clip_to(im.copy(), strip[0]), ((j * frames + i) * f, k * f))
+                out.paste(im if i == 0 else mask_clip(im.copy(), strip[0], 3), ((j * frames + i) * f, k * f))
 
     list(pool.map(one, [(k, j) for k in range(DIRS) for j in range(INB)]))
     if not dry:

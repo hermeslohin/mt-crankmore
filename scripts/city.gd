@@ -92,7 +92,7 @@ const PAINTED_VEHICLES := ["car", "truck"]
 ## Drive like maniacs: weave about their lane and, alone of all the traffic, won't wait behind you but swing over the
 ## centre line to get by (see _wild_step).
 const WILD_VEHICLES := ["sedan_hotrod_orange"]
-const CAR_COUNT := 130   # vehicles in the town's traffic (about one per 11 m of road)
+const CAR_COUNT := 66    # vehicles in the town's traffic
 const PLAZA_PEOPLE := 13   # townsfolk milling about the plaza
 const STREET_PEOPLE := 140 # and strolling the pavements (a crowd, not a crush)
 const CAR_COLORS := [Color(0.9, 0.2, 0.2), Color(0.2, 0.5, 0.9), Color(0.95, 0.95, 0.95), Color(0.2, 0.75, 0.45), Color(0.15, 0.15, 0.22)]

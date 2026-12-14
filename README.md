@@ -32,7 +32,7 @@ Pedal a **bicycle trainer** (Bluetooth or Wi-Fi, optionally with handlebar contr
 
 ## Play
 
-Download the latest build for your system from the [Releases page](https://github.com/hermeslohin/mt-crankmore/releases) (currently **0.13.0**):
+Download the latest build for your system from the [Releases page](https://github.com/hermeslohin/mt-crankmore/releases) (currently **0.14.0**):
 
 | Platform | File | How to run |
 |---|---|---|

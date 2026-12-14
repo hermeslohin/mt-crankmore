@@ -177,6 +177,7 @@ var _name_i := {"shop": 0, "hotel": 0}
 var junctions: Array = []   # {"pos", "links": [[road, s], ...]}
 var road_js: Array = []     # per road: sorted [[s, junction], ...]
 var zebra: Array = []       # crosswalk stripes [screen centre, polygon]
+var road_rects: Array = []   # screen bounds of each road_draw piece, for culling
 var plaza_disc := PackedVector2Array()   # the plaza's outline on screen
 var decals: Array = []      # wear on the asphalt [screen pos, art/road_decal_<k>.png index, flipped]
 var paint: Array = []       # worn road paint [screen centre, quad, uvs, texture index, colour] (lines, dashes, crosswalk bars)
@@ -1476,6 +1477,7 @@ func _in_mouth(p: Vector2, ri: int) -> bool:
 
 func _build_road_geometry() -> void:
 	road_draw.clear()
+	road_rects.clear()
 	paint.clear()
 	decals.clear()
 	var prng := RandomNumberGenerator.new()   # its own, so the town's layout doesn't change with the paint
@@ -4467,11 +4469,20 @@ func _draw_lake(vr: Rect2) -> void:
 
 
 func _draw_roads(vr: Rect2) -> void:
-	var v := vr.grow(60.0)
+	# cull by each piece's whole outline (pavements and junctions reach well past their centres), so nothing pops
+	if road_rects.size() != road_draw.size():
+		road_rects.clear()
+		for seg in road_draw:
+			var r := Rect2(seg[0], Vector2.ZERO)
+			for k in [1, 2]:
+				for q in seg[k]:
+					r = r.expand(q)
+			road_rects.append(r.grow(4.0))
+	var v := vr.grow(8.0)
 	var vis: Array = []
-	for seg in road_draw:
-		if v.has_point(seg[0]):
-			vis.append(seg)
+	for i in road_draw.size():
+		if v.intersects(road_rects[i]):
+			vis.append(road_draw[i])
 	var winter_tint := Color(1.12, 1.13, 1.18) if Season.is_("winter") else Color.WHITE
 	if not plaza_disc.is_empty():
 		Ground.fill(self, plaza_disc, "plaza", Ground.band(_slope_light(PLAZA)), Color(0.86, 0.74, 0.58),
@@ -4480,7 +4491,7 @@ func _draw_roads(vr: Rect2) -> void:
 		Ground.fill(self, seg[1], "sidewalk", 0.92, Color(0.7, 0.68, 0.64), winter_tint)
 	for seg in vis:
 		Ground.fill(self, seg[2], "asphalt", 1.0, Color(0.33, 0.34, 0.4))
-	var v2 := vr.grow(40.0)
+	var v2 := vr.grow(80.0)
 	for seg in vis:
 		if Ground.tex("asphalt") != null:
 			break

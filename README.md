@@ -14,7 +14,9 @@ Pedal a **bicycle trainer** (Bluetooth or Wi-Fi, optionally with handlebar contr
 
 * **A whole 90s town that lives.** Day turns to night over an hour, street lamps come on, it rains through spring to fall and snows in winter. Dozens of happenings: a marching band, parades, fireworks, soapbox speakers, group rides, building fires, ambulances, robberies, a runaway dog, a construction site that orders pizza, chairlifts full of skiers, Santa's sleigh on winter nights, seagulls and (in the fall) zombie kids. Nothing pops into or out of sight any more: people walk on and off, cars drive away.
 * **Challenges that pay.** Catch a thief or a bike thief, catch a runaway dog, race the hot rod or a kid on a BMX (to a chequered line along the roads, with big red arrows at the turns), pizza rushes, hill sprints, and a mountain rescue up Mt. Crankmore. Each asks for a share of your FTP.
-* **Smooth turns.** Every car, truck, rider and townsperson turns through four in-between frames (made with PixelLab) instead of snapping between views, summer and winter outfits alike.
+* **Smooth turns.** Every car, truck, rider and townsperson turns through in-between frames (made with PixelLab) instead of snapping between views, summer and winter outfits alike. Traffic holds its in-betweens as headings of their own (40 round, picked by the direction on screen), so cars point along the road on any curve instead of sliding sideways; riders do the same with pedalling in-between views (`art/<sheet>_turnpedal.png`, 24 headings, made with `tools/pixellab_turns.py`, which reads the PixelLab token from `~/.config/pixellab/token`). `godot --path . -s tools/turn_preview.gd -- out.png [vehicle sheet] [rider] [summer|winter]` draws a vehicle and a rider all the way round, to check them.
+* **Streets.** Kerbs run smooth: pavements follow each road (wide round the town centre), junctions get rounded kerb corners and the plaza is a smooth disc. Road paint is worn PixelLab paint (chipped, faded, some dashes gone) and the tarmac has cracks, stains, patches, potholes, manholes and drains; the pavement is a mix of plain, cracked, weathered and weedy slabs. `tools/build_road_art.py` builds it all from the PixelLab pieces in `sprites/roads/`.
+* **Snow in winter.** Buildings get snowed-on winter pictures (`art/winter_<name>.png`, snow on the roofs and awnings, icicles, drifts), made with `tools/pixellab_winter.py`.
 * **Mt. Crankmore climbs like Alpe d'Huez.** 17 stacked hairpins, rock walls and drop-offs; Flour Run sweeps through long bends instead.
 * **The bear.** If it catches you, you wipe out, the ski patrol wheels your bike away and brings a new one: 15 seconds gone.
 * **Ride anywhere across the road**, oncoming lane included (oncoming cars wait for you).
@@ -30,7 +32,7 @@ Pedal a **bicycle trainer** (Bluetooth or Wi-Fi, optionally with handlebar contr
 
 ## Play
 
-Download the latest build for your system from the [Releases page](https://github.com/hermeslohin/mt-crankmore/releases) (currently **0.13.0**):
+Download the latest build for your system from the [Releases page](https://github.com/hermeslohin/mt-crankmore/releases) (currently **0.14.0**):
 
 | Platform | File | How to run |
 |---|---|---|

@@ -200,6 +200,9 @@ static func skiers(kids := false) -> Array:
 ## True in cold weather (see Season.cold): characters then use their winter sheets (art/winter_<name>.png: hat, gloves
 ## and a jacket) when there is one.
 static var cold := false
+## True all winter (see Season): buildings and scenery then use their snowed-on pictures (art/winter_<name>.png) when
+## there are any.
+static var snowy := false
 
 ## Which character the player rides as: "rookie_boy" or "rookie_girl" (Game sets it).
 static var player_sheet := "rookie_boy"
@@ -783,7 +786,9 @@ static func _draw_turning(ci: CanvasItem, tex: Texture2D, dst: Rect2, x: float, 
 ## A single picture (art/<name>.png) with the middle of its bottom edge on `at`, optionally mirrored left to right,
 ## scaled by `scale` and faded to `alpha`. Returns false when there is none.
 static func draw_image(ci: CanvasItem, name: String, at: Vector2, flip := false, alpha := 1.0, scale := 1.0) -> bool:
-	var tex := sheet(name)
+	var tex: Texture2D = sheet("winter_" + name) if snowy else null   # under snow in winter, when there's art for it
+	if tex == null:
+		tex = sheet(name)
 	if tex == null:
 		return false
 	var w := float(tex.get_width()) * scale

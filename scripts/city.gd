@@ -22,9 +22,9 @@ const TILES_PER_MS := 0.45
 const PACE := 0.7
 const CAR_HIT_R := 0.14
 const CAR_BODY := 0.85      # the part of a car's sprite that's actually car (the rest is air): what can hit you
-const CAR_LANE := 0.62      # a car's distance from the middle of the road
-const BIKE_LANE := 1.22     # you ride out on the right-hand edge, clear of the cars
-const ROAD_HW := 1.3        # half the road's width: two lanes of traffic and a bike
+const CAR_LANE := 0.8       # a car's distance from the middle of the road (the middle of its lane)
+const BIKE_LANE := 1.58     # you ride out on the right-hand edge, clear of the cars
+const ROAD_HW := 1.7        # half the road's width: two lanes of traffic (wide enough for a bus) and a bike
 const TURN_R := 2.2         # how far before / after a junction the rider eases into / out of the turn
 const PLAZA := Vector2(72, 76) * MAP_K
 const RING_R := 9.5 * MAP_K
@@ -92,7 +92,7 @@ const PAINTED_VEHICLES := ["car", "truck"]
 ## Drive like maniacs: weave about their lane and, alone of all the traffic, won't wait behind you but swing over the
 ## centre line to get by (see _wild_step).
 const WILD_VEHICLES := ["sedan_hotrod_orange"]
-const CAR_COUNT := 66    # vehicles in the town's traffic
+const CAR_COUNT := 130   # vehicles in the town's traffic (about one per 11 m of road)
 const PLAZA_PEOPLE := 13   # townsfolk milling about the plaza
 const STREET_PEOPLE := 140 # and strolling the pavements (a crowd, not a crush)
 const CAR_COLORS := [Color(0.9, 0.2, 0.2), Color(0.2, 0.5, 0.9), Color(0.95, 0.95, 0.95), Color(0.2, 0.75, 0.45), Color(0.15, 0.15, 0.22)]
@@ -987,7 +987,8 @@ func _place_nature() -> void:
 					var lp: Vector2 = p + n * side * (ROAD_HW + 0.24)   # on the kerb, clear of the pavement people walk along
 					var ix := int(lp.x)
 					var iy := int(lp.y)
-					if ix >= 0 and iy >= 0 and ix < N and iy < N and reserved[iy * N + ix] != 2 and _road_dist(lp) > ROAD_HW + 0.18:
+					if ix >= 0 and iy >= 0 and ix < N and iy < N and reserved[iy * N + ix] != 2 and _road_dist_seg(lp) > ROAD_HW + 0.18 \
+							and not junctions.any(func(j): return lp.distance_to(j["pos"]) < (ROAD_HW + 0.3) * 2.0 + 0.3):   # (not out in a junction or on its crossings)
 						props.append({"kind": "lamp", "pos": lp})
 			s += 3.5
 	# beach umbrellas on the west shore
@@ -1101,6 +1102,16 @@ func _kerb_free(p: Vector2, taken: Array, road_min: float) -> bool:
 
 
 ## Distance from `p` to the middle of the nearest road (exact, unlike road_d, which is per tile).
+## Distance from `p` to the nearest road's middle line (to its segments, not just its points).
+func _road_dist_seg(p: Vector2) -> float:
+	var best := 99.0
+	for r in roads:
+		var pts: PackedVector2Array = r["pts"]
+		for i in range(1, pts.size()):
+			best = minf(best, p.distance_to(Geometry2D.get_closest_point_to_segment(p, pts[i - 1], pts[i])))
+	return best
+
+
 func _road_dist(p: Vector2) -> float:
 	var best := 99.0
 	for r in roads:
@@ -1630,21 +1641,26 @@ func _spawn_cars() -> void:
 	var kinds: Array = []
 	for k in CAR_COUNT:
 		kinds.append(pool[randi() % pool.size()])
-	var long_roads: Array = []
-	for ri in roads.size():
-		if float(roads[ri]["len"]) > 25.0:
-			long_roads.append(ri)
+	# spread over every road by its length (the outskirts get their share, not just the middle of town)
+	var total := 0.0
+	for r in roads:
+		total += float(r["len"])
 	for k in kinds.size():
-		var ri: int = long_roads[(k * 7) % long_roads.size()]
+		var at_len := (k + randf()) / kinds.size() * total
+		var ri := 0
+		while ri < roads.size() - 1 and at_len > float(roads[ri]["len"]):
+			at_len -= float(roads[ri]["len"])
+			ri += 1
 		var r: Dictionary = roads[ri]
 		var kind: String = kinds[k][0]
 		var d: Array = VEHICLE_DIMS[kind]
 		# somewhere on the road with room around it (cars don't start out on top of each other)
-		var s0 := randf_range(3.0, float(r["len"]) - 3.0)
+		var lo := minf(3.0, float(r["len"]) * 0.3)
+		var s0 := randf_range(lo, float(r["len"]) - lo)
 		for _try in 12:
 			if not cars.any(func(o): return o["road"] == ri and absf(float(o["s"]) - s0) < 3.0):
 				break
-			s0 = randf_range(3.0, float(r["len"]) - 3.0)
+			s0 = randf_range(lo, float(r["len"]) - lo)
 		var c := {"road": ri, "s": s0, "dir": 1.0 if randf() < 0.5 else -1.0,
 			"speed": 0.0, "max": randf_range(d[2], d[3]) * PACE, "col": CAR_COLORS[randi() % CAR_COLORS.size()], "kind": kind, "art": kinds[k][1],
 			"hl": d[0], "hw": d[1], "wait": 0.0, "pos": Vector2.ZERO, "fwd": Vector2.RIGHT, "wild": kind in WILD_VEHICLES}
@@ -2284,6 +2300,8 @@ func _update_cars(delta: float) -> void:
 			# (an emergency vehicle on its way to a scene gets past the queue: lights flashing, everyone makes way)
 			if o == c or float(o.get("pull", 0.0)) > 0.5 or c.has("park_s"):
 				continue
+			if ((o["pos"] as Vector2) - (c["pos"] as Vector2)).length_squared() > 30.0:
+				continue   # nowhere near (the gap checks below reach about 4.5 m)
 			var need: float = float(c["hl"]) + float(o["hl"])
 			if not c.has("curve") and o["road"] == c["road"] and o["dir"] == c["dir"]:
 				var gap: float = (o["s"] - c["s"]) * c["dir"]

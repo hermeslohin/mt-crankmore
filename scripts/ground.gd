@@ -37,6 +37,9 @@ static func band(light: float) -> float:
 ## Fills the screen-space polygon `pts` with ground `name`, lit by `light` (already banded, or pass band(x)) and
 ## multiplied by `tint`. `fallback` is the colour used when there is no texture.
 static func fill(ci: CanvasItem, pts: PackedVector2Array, name: String, light: float, fallback: Color, tint := Color.WHITE) -> void:
+	if pts.size() == 4:   # (a piece of road or pavement: drawn as a quad, so one that folds on a tight bend still fills)
+		quad(ci, pts, name, light, fallback, tint)
+		return
 	var t := tex(name)
 	if t == null:
 		ci.draw_colored_polygon(pts, Iso.shade(fallback, light) * tint)
@@ -93,9 +96,9 @@ static func draw_strip(ci: CanvasItem, d: Dictionary, name: String, light := 1.0
 		var l: Vector2 = d.get("lights", Vector2(light, light)) / maxf(light, 0.001)
 		var ca := Color(c.r * l.x, c.g * l.x, c.b * l.x, c.a * f.x)
 		var cb := Color(c.r * l.y, c.g * l.y, c.b * l.y, c.a * f.y)
-		ci.draw_polygon(d["base"], PackedColorArray([ca, cb, cb, ca]), uv, art)
+		ci.draw_primitive(d["base"], PackedColorArray([ca, cb, cb, ca]), uv, art)
 	else:
-		ci.draw_polygon(d["base"], PackedColorArray([c]), uv, art)
+		ci.draw_primitive(d["base"], PackedColorArray([c, c, c, c]), uv, art)
 	return true
 
 

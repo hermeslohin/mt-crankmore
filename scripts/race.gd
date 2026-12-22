@@ -3434,13 +3434,29 @@ func _velo_segment(seg: Dictionary, i: int) -> void:
 	var hw := ROAD_HW
 	var strips: Array = []
 	var n := 5
+	# across the boards, each strip gets as much of the art as its sloped width (the steep top of the banking shows
+	# more boards, not the same few stretched): u in track-widths, measured up the slope at a
+	var ucum := [0.0]
+	for q in n:
+		var x0 := -velo_out * hw + velo_out * 2.0 * hw * q / n
+		var x1 := -velo_out * hw + velo_out * 2.0 * hw * (q + 1) / n
+		var rise := (_bank_z(a, x1) - _bank_z(a, x0)) / (Iso.TH)   # (screen px up to tiles)
+		ucum.append(float(ucum[-1]) + sqrt(pow(absf(x1 - x0), 2.0) + rise * rise) / (2.0 * hw))
 	for q in n:
 		var l0 := -velo_out * hw + velo_out * 2.0 * hw * q / n
 		var l1 := -velo_out * hw + velo_out * 2.0 * hw * (q + 1) / n
 		var poly := PackedVector2Array([_vp(a, l0, _bank_z(a, l0) + 1.0), _vp(b, l0, _bank_z(b, l0) + 1.0),
 			_vp(b, l1, _bank_z(b, l1) + 1.0), _vp(a, l1, _bank_z(a, l1) + 1.0)])
 		var wood := Color(0.86, 0.66, 0.42) if (q + int(i / 6.0)) % 2 == 0 else Color(0.8, 0.59, 0.36)
-		strips.append([poly, Iso.shade(wood, 1.0 - bank_a[i] * 0.1 * float(q) / n)])
+		var light := 1.0 - bank_a[i] * 0.1 * float(q) / n
+		# the PixelLab boards (art/road_velo.png) run along the track: this strip takes its slice across them
+		var w := 2.0 * velo_out * hw
+		var va := a * STEP / w
+		var vb := b * STEP / w
+		var u0: float = ucum[q]
+		var u1: float = ucum[q + 1]
+		var art := {"base": poly, "uv": PackedVector2Array([Vector2(u0, va), Vector2(u0, vb), Vector2(u1, vb), Vector2(u1, va)])}
+		strips.append([poly, Iso.shade(wood, light), art, light])
 	seg["strips"] = strips
 	var lo := -velo_out * hw
 	var li := -velo_out * (hw + VELO_APRON)
@@ -3463,7 +3479,8 @@ func _draw_boards(seg: Dictionary) -> void:
 	draw_colored_polygon(w, Color(0.42, 0.26, 0.16))
 	draw_colored_polygon(seg["apron"], Color(0.35, 0.62, 0.9))
 	for st in seg["strips"]:
-		draw_colored_polygon(st[0], st[1])
+		if not Ground.draw_strip(self, st[2], "velo", st[3]):
+			draw_colored_polygon(st[0], st[1])
 	for ln in seg["lines"]:
 		draw_line(ln[0], ln[1], ln[2], 1.5)
 

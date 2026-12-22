@@ -332,7 +332,9 @@ func _build_railway(rng: RandomNumberGenerator, length: float) -> void:
 			if race.road_leg[i] < 0 or (a.x - x) * (b.x - x) > 0.0:
 				continue
 			var s: float = race.s_m[i]
-			var clear: bool = not (race._in_tunnel(s, 25.0) or race._near_ford(s, 25.0) or race._stream_d(x, a.y) < 3.0 or race._in_cliff(s, 15.0))
+			# (and clear of the jumps and logs: a crossing on top of a dirt ramp is no good to anyone)
+			var clear: bool = not (race._in_tunnel(s, 25.0) or race._near_ford(s, 25.0) or race._stream_d(x, a.y) < 3.0 or race._in_cliff(s, 15.0)
+				or race.obstacles.any(func(ob): return absf(float(ob["s"]) - s) < 25.0))
 			all.append([{"s": s, "y": a.y, "lat": 0.0}, clear])
 		var q0 := 0
 		while q0 < all.size():

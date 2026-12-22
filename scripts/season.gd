@@ -21,6 +21,7 @@ var current := "summer"
 func _ready() -> void:
 	current = today()
 	Sprites.cold = cold()
+	Sprites.snowy = current == "winter"
 
 
 func today() -> String:
@@ -41,6 +42,7 @@ func set_choice(c: String) -> void:
 	if now != current:
 		current = now
 		Sprites.cold = cold()
+		Sprites.snowy = current == "winter"
 		changed.emit()
 
 

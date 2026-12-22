@@ -200,6 +200,9 @@ static func skiers(kids := false) -> Array:
 ## True in cold weather (see Season.cold): characters then use their winter sheets (art/winter_<name>.png: hat, gloves
 ## and a jacket) when there is one.
 static var cold := false
+## True all winter (see Season): buildings and scenery then use their snowed-on pictures (art/winter_<name>.png) when
+## there are any.
+static var snowy := false
 
 ## Which character the player rides as: "rookie_boy" or "rookie_girl" (Game sets it).
 static var player_sheet := "rookie_boy"
@@ -244,6 +247,7 @@ static func outfit(sheet_name: String) -> Texture2D:
 static func reload() -> void:
 	_roles.clear()
 	_turns.clear()
+	_pedal_turns.clear()
 	_everyone.clear()
 	_cache.clear()
 	_peds = []
@@ -316,6 +320,20 @@ static func draw_rider(ci: CanvasItem, c: Vector2, w: Vector2, phase: float, has
 	var key := "%d/%s" % [ci.get_instance_id(), who]   # each rider is one of a kind in a scene
 	if not _rider_turns.has(key):
 		_rider_turns[key] = {}
+	# pedalling in-betweens (art/<sheet>_turnpedal.png: row k = the in-betweens from view k to k+1, each one the
+	# sheet's pedalling frames in a block): the rider holds those views too, pedalling, and sweeps smoothly round
+	var tp: Texture2D = null
+	if not falling and throw_t < 0.0:
+		tp = _pedal_turn_sheet(tex)
+	if tp != null and tp.get_height() == tex.get_height() and tp.get_width() % (fw * frames) == 0:
+		var n := tp.get_width() / (fw * frames)
+		var q := fine_view(_rider_turns[key], w, n + 1)
+		_draw_fine(ci, tex, tp, dst, q, n + 1, col, frames, Color.WHITE)
+		if with_pizza:
+			var spot := _pizza_spot(tex, outfit(base + "_boxed"), roundi(float(q) / (n + 1)) % DIRS, col)
+			if spot != Vector2.INF:
+				pizza_top = dst.position + spot
+		return true
 	var rows := turn_rows(_rider_turns[key], w)
 	_draw_turning(ci, tex, dst, col * fw, fw, fh, rows, Color.WHITE)
 	if with_pizza:
@@ -575,8 +593,74 @@ static func draw_vehicle(ci: CanvasItem, name: String, at: Vector2, w: Vector2, 
 	var f := tex.get_height() / DIRS
 	var frames := maxi(1, tex.get_width() / f)
 	var dst := Rect2((at - Vector2(f * 0.5, f * 0.5 + VEHICLE_LIFT)).round(), Vector2(f, f))
+	# traffic holds its in-between views as headings of their own (40 of them, not 8), so it points along the road
+	var turn := _turn_sheet(tex) if name.begins_with("vehicle_") else null
+	if turn != null and turn.get_height() == tex.get_height():
+		var n := turn.get_width() / f
+		var q := fine_view(state, w, n + 1)
+		_draw_fine(ci, tex, turn, dst, q, n + 1, posmod(frame, frames), 1, tint)
+		return true
 	_draw_turning(ci, tex, dst, posmod(frame, frames) * f, f, f, turn_rows(state, w), tint)
 	return true
+
+
+## The screen heading of a world direction, as a view index: 0 = the sheet's row 0 (down-right on screen, 45 degrees),
+## each 1 a further 45 degrees clockwise on screen, so fractions are the in-between views. Measured on screen, not in
+## the world: the isometric roads run at about 27 degrees, between the right and down-right views, and a sprite
+## should point the way its road goes on screen.
+static func screen_view(w: Vector2) -> float:
+	var s := Vector2(w.x - w.y, (w.x + w.y) * 0.5)
+	return fposmod(s.angle() / (PI / 4.0) - 1.0, float(DIRS))
+
+
+## Turning through views that include the in-betweens: `steps` views per 45 degrees (the sheet's view and its turn
+## clip's in-betweens). Returns the view shown, 0 .. DIRS * steps - 1. It moves one step at a time, FINE_STEP apart,
+## so a corner or a U-turn sweeps round smoothly, and only once the heading is FINE_LAG of a step past the halfway
+## point (or has settled there for FINE_SETTLE), so a wobble on a straight road doesn't flicker.
+const FINE_STEP := 0.035    # seconds between steps
+const FINE_LAG := 0.15      # of a step
+const FINE_SETTLE := 0.2    # seconds
+static func fine_view(st: Dictionary, w: Vector2, steps: int) -> int:
+	var total := DIRS * steps
+	var v := screen_view(w) * steps
+	var want := posmod(roundi(v), total)
+	if st.is_read_only():
+		return want
+	var now := Time.get_ticks_msec() / 1000.0
+	if not st.has("_q") or int(st.get("_q_n", 0)) != total:
+		st["_q"] = want
+		st["_q_n"] = total
+		st["_q_at"] = -10.0
+	var cur: int = st["_q"]
+	if want == cur:
+		st["_q_want"] = -1
+		return cur
+	if int(st.get("_q_want", -1)) != want:
+		st["_q_want"] = want
+		st["_q_want_at"] = now
+	var off := fposmod(v - cur + total * 0.5, float(total)) - total * 0.5   # steps from the shown view, signed
+	var settled := now - float(st["_q_want_at"]) >= FINE_SETTLE
+	if (absf(off) > 0.5 + FINE_LAG or settled) and now - float(st["_q_at"]) >= FINE_STEP:
+		cur = posmod(cur + (1 if off > 0.0 else -1), total)
+		st["_q"] = cur
+		st["_q_at"] = now
+	return cur
+
+
+## Draws view `q` of fine_view: a sheet view (frame column `col`) or one of the turn sheet's in-betweens. A turn sheet
+## has `frames` columns per in-between (1 for a still, or the pedalling frames), column `col` of them.
+static func _draw_fine(ci: CanvasItem, tex: Texture2D, turn: Texture2D, dst: Rect2, q: int, steps: int, col: int, frames: int, tint: Color) -> void:
+	tint.a *= fade
+	_mark(dst, tint.a)
+	var f := float(tex.get_height() / DIRS)
+	var row := q / steps
+	var sub := q % steps
+	if sub == 0:
+		ci.draw_texture_rect_region(tex, dst, Rect2(col * f, row * f, f, f), tint)
+		return
+	var tf := float(turn.get_height() / DIRS)
+	var td := Rect2((dst.get_center() - Vector2(tf, tf) * 0.5).round(), Vector2(tf, tf)) if tf != f else dst
+	ci.draw_texture_rect_region(turn, td, Rect2(((sub - 1) * frames + posmod(col, frames)) * tf, row * tf, tf, tf), tint)
 
 
 ## A person (art/<name>.png: 8 square rows of directions as in the rider sheets, frames across; see
@@ -630,6 +714,17 @@ static func _turn_sheet(tex: Texture2D) -> Texture2D:
 	if _names.has(tex) and not str(_names[tex]).ends_with("_turn"):
 		t = sheet(str(_names[tex]) + "_turn")
 	_turns[tex] = t
+	return t
+
+
+static var _pedal_turns := {}
+static func _pedal_turn_sheet(tex: Texture2D) -> Texture2D:
+	if _pedal_turns.has(tex):
+		return _pedal_turns[tex]
+	var t: Texture2D = null
+	if _names.has(tex):
+		t = sheet(str(_names[tex]) + "_turnpedal")
+	_pedal_turns[tex] = t
 	return t
 
 
@@ -691,7 +786,9 @@ static func _draw_turning(ci: CanvasItem, tex: Texture2D, dst: Rect2, x: float, 
 ## A single picture (art/<name>.png) with the middle of its bottom edge on `at`, optionally mirrored left to right,
 ## scaled by `scale` and faded to `alpha`. Returns false when there is none.
 static func draw_image(ci: CanvasItem, name: String, at: Vector2, flip := false, alpha := 1.0, scale := 1.0) -> bool:
-	var tex := sheet(name)
+	var tex: Texture2D = sheet("winter_" + name) if snowy else null   # under snow in winter, when there's art for it
+	if tex == null:
+		tex = sheet(name)
 	if tex == null:
 		return false
 	var w := float(tex.get_width()) * scale

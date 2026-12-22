@@ -22,9 +22,9 @@ const TILES_PER_MS := 0.45
 const PACE := 0.7
 const CAR_HIT_R := 0.14
 const CAR_BODY := 0.85      # the part of a car's sprite that's actually car (the rest is air): what can hit you
-const CAR_LANE := 0.62      # a car's distance from the middle of the road
-const BIKE_LANE := 1.22     # you ride out on the right-hand edge, clear of the cars
-const ROAD_HW := 1.3        # half the road's width: two lanes of traffic and a bike
+const CAR_LANE := 0.8       # a car's distance from the middle of the road (the middle of its lane)
+const BIKE_LANE := 1.58     # you ride out on the right-hand edge, clear of the cars
+const ROAD_HW := 1.7        # half the road's width: two lanes of traffic (wide enough for a bus) and a bike
 const TURN_R := 2.2         # how far before / after a junction the rider eases into / out of the turn
 const PLAZA := Vector2(72, 76) * MAP_K
 const RING_R := 9.5 * MAP_K
@@ -177,6 +177,13 @@ var _name_i := {"shop": 0, "hotel": 0}
 var junctions: Array = []   # {"pos", "links": [[road, s], ...]}
 var road_js: Array = []     # per road: sorted [[s, junction], ...]
 var zebra: Array = []       # crosswalk stripes [screen centre, polygon]
+var road_rects: Array = []   # screen bounds of each road_draw piece, for culling
+var plaza_disc := PackedVector2Array()   # the plaza's outline on screen
+var decals: Array = []      # wear on the asphalt [screen pos, art/road_decal_<k>.png index, flipped]
+var paint: Array = []       # worn road paint [screen centre, quad, uvs, texture index, colour] (lines, dashes, crosswalk bars)
+const PAINT_KINDS := 9      # art/road_paint_<k>.png: 0-5 worn, 6-8 almost worn away (PixelLab)
+const PAINT_LEN := 48.0
+const JUNCTION_ARM := 2.9   # tiles out along each arm where a junction's rounded kerb corners start     # screen pixels one paint texture covers along the line
 
 var rr := 0                 # rail state: road, distance along it, direction
 var rs := 0.0
@@ -987,7 +994,8 @@ func _place_nature() -> void:
 					var lp: Vector2 = p + n * side * (ROAD_HW + 0.24)   # on the kerb, clear of the pavement people walk along
 					var ix := int(lp.x)
 					var iy := int(lp.y)
-					if ix >= 0 and iy >= 0 and ix < N and iy < N and reserved[iy * N + ix] != 2 and _road_dist(lp) > ROAD_HW + 0.18:
+					if ix >= 0 and iy >= 0 and ix < N and iy < N and reserved[iy * N + ix] != 2 and _road_dist_seg(lp) > ROAD_HW + 0.18 \
+							and not junctions.any(func(j): return lp.distance_to(j["pos"]) < (ROAD_HW + 0.3) * 2.0 + 0.3):   # (not out in a junction or on its crossings)
 						props.append({"kind": "lamp", "pos": lp})
 			s += 3.5
 	# beach umbrellas on the west shore
@@ -1101,6 +1109,16 @@ func _kerb_free(p: Vector2, taken: Array, road_min: float) -> bool:
 
 
 ## Distance from `p` to the middle of the nearest road (exact, unlike road_d, which is per tile).
+## Distance from `p` to the nearest road's middle line (to its segments, not just its points).
+func _road_dist_seg(p: Vector2) -> float:
+	var best := 99.0
+	for r in roads:
+		var pts: PackedVector2Array = r["pts"]
+		for i in range(1, pts.size()):
+			best = minf(best, p.distance_to(Geometry2D.get_closest_point_to_segment(p, pts[i - 1], pts[i])))
+	return best
+
+
 func _road_dist(p: Vector2) -> float:
 	var best := 99.0
 	for r in roads:
@@ -1459,6 +1477,17 @@ func _in_mouth(p: Vector2, ri: int) -> bool:
 
 func _build_road_geometry() -> void:
 	road_draw.clear()
+	road_rects.clear()
+	paint.clear()
+	decals.clear()
+	var prng := RandomNumberGenerator.new()   # its own, so the town's layout doesn't change with the paint
+	prng.seed = 7341
+	var cross_s := {}   # road index -> where its crosswalks are (no centre dashes painted through them)
+	for j in junctions:
+		for l in j["links"]:
+			if not cross_s.has(l[0]):
+				cross_s[l[0]] = []
+			cross_s[l[0]].append_array([float(l[1]) - 2.4, float(l[1]) + 2.4])
 	for ri in roads.size():
 		var r: Dictionary = roads[ri]
 		var pts: PackedVector2Array = r["pts"]
@@ -1474,6 +1503,10 @@ func _build_road_geometry() -> void:
 				b = pts[1]
 			var t := (b - a).normalized()
 			normals[i] = Vector2(-t.y, t.x)
+		# the edge lines change wear in stretches of a few tiles, not every tile
+		var edge_kind := [_paint_kind(prng), _paint_kind(prng)]
+		var edge_col := [_paint_col(prng, false), _paint_col(prng, false)]
+		var stretch := [0, 0]
 		for i in n - 1:
 			var a := pts[i]
 			var b := pts[i + 1]
@@ -1494,33 +1527,117 @@ func _build_road_geometry() -> void:
 			var specks := PackedVector2Array()
 			for k in 3:
 				specks.append(Iso.to_screen(a.lerp(b, rng.randf()) + na * rng.randf_range(-0.85, 0.85) * ROAD_HW))
-			road_draw.append([Iso.to_screen((a + b) * 0.5), _ribbon(a, b, na, nb, ROAD_HW + 0.3), _ribbon(a, b, na, nb, ROAD_HW), dash,
+			# worn paint: dashes trimmed, nudged and now and then gone, edge lines in stretches of wear
+			var vpx := float(cum[i]) * 26.0
+			var on_cross := false
+			var sm := (float(cum[i]) + float(cum[i + 1])) * 0.5
+			for cs in cross_s.get(ri, []):
+				var d := absf(sm - float(cs))
+				if r["closed"]:
+					d = minf(d, float(r["len"]) - d)
+				if d < 0.75:
+					on_cross = true
+			if not dash.is_empty() and not on_cross and prng.randf() > 0.06:
+				var t0 := prng.randf_range(0.0, 0.22)
+				var t1 := prng.randf_range(0.78, 1.0)
+				var off := (na + nb).normalized() * prng.randf_range(-0.025, 0.025)
+				var da := a.lerp(b, t0) + off
+				var db := a.lerp(b, t1) + off
+				_add_paint(_ribbon(da, db, na, nb, prng.randf_range(0.065, 0.085)), prng.randf() * PAINT_LEN, _paint_kind(prng), _paint_col(prng, true))
+			for e in 2:
+				stretch[e] -= 1
+				if stretch[e] <= 0:
+					stretch[e] = prng.randi_range(2, 6)
+					edge_kind[e] = _paint_kind(prng)
+					edge_col[e] = _paint_col(prng, false)
+				if (cut_l if e == 0 else cut_r) or prng.randf() < 0.03:
+					continue
+				var sd := 1.0 if e == 0 else -1.0
+				_add_paint(_ribbon(a + na * kerb_in * sd, b + nb * kerb_in * sd, na, nb, 0.055), vpx, edge_kind[e], edge_col[e])
+			# wear on the tarmac now and then: cracks, stains, patches, potholes, manholes in the lanes, drains by the kerb
+			if not _in_mouth(mid, ri) and prng.randf() < 0.16:
+				var roll := prng.randf()
+				var kind := 0
+				var lat := prng.randf_range(-0.9, 0.9) * ROAD_HW
+				if roll < 0.38:
+					kind = [0, 1, 10, 11][prng.randi() % 4]          # cracks
+				elif roll < 0.55:
+					kind = [4, 5][prng.randi() % 2]                  # oil stains, mostly in the lanes
+					lat = signf(lat) * CAR_LANE
+				elif roll < 0.68:
+					kind = [6, 7][prng.randi() % 2]                  # patches
+				elif roll < 0.76:
+					kind = [8, 9][prng.randi() % 2]                  # potholes
+				elif roll < 0.88:
+					kind = [2, 3][prng.randi() % 2]                  # manholes, in a lane
+					lat = signf(lat) * CAR_LANE * prng.randf_range(0.6, 1.0)
+				else:
+					kind = [12, 13][prng.randi() % 2]                # drains, at the kerb
+					lat = signf(lat) * (ROAD_HW - 0.3)
+				decals.append([Iso.to_screen(mid + nm * lat), kind, prng.randf() < 0.5])
+			road_draw.append([Iso.to_screen((a + b) * 0.5), _ribbon2(a, b, na, nb, _walk_hw(a), _walk_hw(b)), _ribbon(a, b, na, nb, ROAD_HW), dash,
 				empty if cut_l else _ribbon(a + na * kerb_in, b + nb * kerb_in, na, nb, 0.05), empty if cut_r else _ribbon(a - na * kerb_in, b - nb * kerb_in, na, nb, 0.05), specks,
 				empty if cut_l else _ribbon(a + na * kerb_out, b + nb * kerb_out, na, nb, 0.12)])
-	# Each road end is cut square to its own heading, so where arms meet at an angle a wedge of grass
-	# shows between the cuts. Pave every junction with the hull of its arms' ends (pavement, then asphalt).
+	# Pave every junction: the arms' edges joined by rounded kerb corners (a curve from one arm's edge round to
+	# the next arm's, through the corner where the two edges would meet), the pavement ring then the asphalt.
 	for j in junctions:
-		var walk := PackedVector2Array()
-		var tar := PackedVector2Array()
+		var arms: Array = []   # [angle, centre point, normal pointing to the next arm (counter-clockwise)]
 		for l in j["links"]:
 			var r: Dictionary = roads[l[0]]
-			for hw in [ROAD_HW + 0.3, ROAD_HW]:
-				for d in [-hw, 0.0, hw]:
-					var s: float = l[1] + d
-					if not r["closed"] and (s < -0.01 or s > float(r["len"]) + 0.01):
-						continue
-					var at := _road_at(r, s)
-					var n := Vector2(-at[1].y, at[1].x)
-					var into := walk if hw > ROAD_HW else tar
-					into.append_array([at[0] + n * hw, at[0] - n * hw])
+			for dir in [1.0, -1.0]:
+				var s: float = l[1] + dir * JUNCTION_ARM
+				if not r["closed"] and (s < -0.01 or s > float(r["len"]) + 0.01):
+					continue
+				var at := _road_at(r, s)
+				var c: Vector2 = at[0]
+				var out: Vector2 = at[1] * dir
+				var ang: float = (c - (j["pos"] as Vector2)).angle()
+				arms.append([ang, c, out])
+		if arms.size() < 2:
+			continue
+		arms.sort_custom(func(x, y): return x[0] < y[0])
 		var empty := PackedVector2Array()
-		var hulls: Array = []
-		for pts in [walk, tar]:
-			var h := Geometry2D.convex_hull(pts)
-			if h.size() > 1 and h[0] == h[h.size() - 1]:
-				h.remove_at(h.size() - 1)
-			hulls.append(_to_screen_poly(h))
-		road_draw.append([Iso.to_screen(j["pos"]), hulls[0], hulls[1], empty, empty, empty, empty, empty])
+		var polys: Array = []
+		for hw in [_walk_hw(j["pos"]), ROAD_HW]:
+			var poly := PackedVector2Array()
+			for k in arms.size():
+				var a: Array = arms[k]
+				var b: Array = arms[(k + 1) % arms.size()]
+				var na := Vector2(-a[2].y, a[2].x)   # left of the way out
+				var nb := Vector2(-b[2].y, b[2].x)
+				# this arm's two edges: the one towards the previous arm, then the one towards the next
+				var ar: Vector2 = a[1] - na * hw
+				var al: Vector2 = a[1] + na * hw
+				var jp: Vector2 = j["pos"]
+				if (al - jp).angle_to((a[1] as Vector2) - jp) > 0.0:   # left/right swapped for this way round
+					var tmp := ar
+					ar = al
+					al = tmp
+				var br: Vector2 = b[1] - nb * hw
+				var bl: Vector2 = b[1] + nb * hw
+				if (bl - jp).angle_to((b[1] as Vector2) - jp) > 0.0:
+					br = bl
+				poly.append(ar)
+				poly.append(al)
+				# the corner: where the edge lines (al along a's heading, br along b's) cross, if they do in front
+				var ctrl := (al + br) * 0.5
+				var ua: Vector2 = a[2]
+				var ub: Vector2 = b[2]
+				var hit: Variant = Geometry2D.line_intersects_line(al, -ua, br, -ub)
+				if hit != null:
+					var hv: Vector2 = hit
+					if hv.distance_to(jp) < JUNCTION_ARM + ROAD_HW + 1.0 and (hv - al).dot(-ua) > 0.0 and (hv - br).dot(-ub) > 0.0:
+						ctrl = hv
+				for q in range(1, 10):
+					var t := q / 10.0
+					poly.append(al.lerp(ctrl, t).lerp(ctrl.lerp(br, t), t))
+			polys.append(_to_screen_poly(poly))
+		road_draw.append([Iso.to_screen(j["pos"]), polys[0], polys[1], empty, empty, empty, empty, empty])
+	# the plaza: a smooth disc of cobbles under the loop road (the tiles under it are drawn as grass)
+	var disc := PackedVector2Array()
+	for k in 64:
+		disc.append(PLAZA + Vector2.from_angle(TAU * k / 64.0) * RING_R)
+	plaza_disc = _to_screen_poly(disc)
 	zebra.clear()
 	for j in junctions:
 		for l in j["links"]:
@@ -1532,10 +1649,57 @@ func _build_road_geometry() -> void:
 				var at := _road_at(r, s0)
 				var t: Vector2 = at[1]
 				var n := Vector2(-t.y, t.x)
+				var worn := prng.randf() < 0.3   # some crossings are freshly painted, some faded
 				for k in 5:
 					var c: Vector2 = at[0] + n * (-0.72 + k * 0.36) * ROAD_HW
 					zebra.append(PackedVector2Array([Iso.to_screen(c + t * 0.32 + n * 0.1), Iso.to_screen(c - t * 0.32 + n * 0.1),
 						Iso.to_screen(c - t * 0.32 - n * 0.1), Iso.to_screen(c + t * 0.32 - n * 0.1)]))
+					# the bar as worn paint, running across the road (the way the cars wear it)
+					var c2 := c + t * prng.randf_range(-0.03, 0.03)
+					var hl := 0.32 * prng.randf_range(0.88, 1.0)
+					var hw := 0.1 * prng.randf_range(0.9, 1.05)
+					var col := _paint_col(prng, false)
+					if worn:
+						col.a *= 0.75
+					_add_paint(PackedVector2Array([Iso.to_screen(c2 + n * hw + t * hl), Iso.to_screen(c2 + n * hw - t * hl),
+						Iso.to_screen(c2 - n * hw - t * hl), Iso.to_screen(c2 - n * hw + t * hl)]), prng.randf() * PAINT_LEN,
+						prng.randi_range(6, 8) if worn and prng.randf() < 0.5 else prng.randi_range(0, 5), col)
+
+
+## Half-width of the paved strip (road and pavement) at p: wide pavements round the town centre, narrow ones out of town.
+func _walk_hw(p: Vector2) -> float:
+	var t := clampf((p.distance_to(PLAZA) - (28.0 * MAP_K - 2.0)) / 4.0, 0.0, 1.0)
+	return lerpf(ROAD_HW + 1.1, ROAD_HW + 0.3, t)
+
+
+## A ribbon whose half-width runs from hwa at a to hwb at b.
+func _ribbon2(a: Vector2, b: Vector2, na: Vector2, nb: Vector2, hwa: float, hwb: float) -> PackedVector2Array:
+	var q := PackedVector2Array([Iso.to_screen(a + na * hwa), Iso.to_screen(b + nb * hwb), Iso.to_screen(b - nb * hwb), Iso.to_screen(a - na * hwa)])
+	if Geometry2D.triangulate_polygon(q).is_empty():
+		var n := (na + nb).normalized()
+		q = PackedVector2Array([Iso.to_screen(a + n * hwa), Iso.to_screen(b + n * hwb), Iso.to_screen(b - n * hwb), Iso.to_screen(a - n * hwa)])
+	return q
+
+
+## Queues a worn paint strip over the ribbon quad q (a+, b+, b-, a-), the texture running along it from v0 (in screen pixels).
+func _add_paint(q: PackedVector2Array, v0: float, kind: int, col: Color) -> void:
+	if q.size() != 4:
+		return
+	var v1 := v0 + q[0].lerp(q[3], 0.5).distance_to(q[1].lerp(q[2], 0.5))
+	var uvs := PackedVector2Array([Vector2(0, v0 / PAINT_LEN), Vector2(0, v1 / PAINT_LEN), Vector2(1, v1 / PAINT_LEN), Vector2(1, v0 / PAINT_LEN)])
+	paint.append([(q[0] + q[2]) * 0.5, q, uvs, kind, col])
+
+
+## Paint colours: fresh to dingy white, bright to faded yellow, and how worn a stretch is.
+func _paint_col(prng: RandomNumberGenerator, yellow: bool) -> Color:
+	var f := prng.randf()
+	var c := Color(1.0, 0.83, 0.28).lerp(Color(0.9, 0.78, 0.48), f) if yellow else Color(0.98, 0.98, 0.94).lerp(Color(0.82, 0.8, 0.74), f)
+	c.a = prng.randf_range(0.62, 1.0)
+	return c
+
+
+func _paint_kind(prng: RandomNumberGenerator) -> int:
+	return prng.randi_range(6, 8) if prng.randf() < 0.18 else prng.randi_range(0, 5)
 
 
 func _ribbon(a: Vector2, b: Vector2, na: Vector2, nb: Vector2, hw: float) -> PackedVector2Array:
@@ -1630,21 +1794,26 @@ func _spawn_cars() -> void:
 	var kinds: Array = []
 	for k in CAR_COUNT:
 		kinds.append(pool[randi() % pool.size()])
-	var long_roads: Array = []
-	for ri in roads.size():
-		if float(roads[ri]["len"]) > 25.0:
-			long_roads.append(ri)
+	# spread over every road by its length (the outskirts get their share, not just the middle of town)
+	var total := 0.0
+	for r in roads:
+		total += float(r["len"])
 	for k in kinds.size():
-		var ri: int = long_roads[(k * 7) % long_roads.size()]
+		var at_len := (k + randf()) / kinds.size() * total
+		var ri := 0
+		while ri < roads.size() - 1 and at_len > float(roads[ri]["len"]):
+			at_len -= float(roads[ri]["len"])
+			ri += 1
 		var r: Dictionary = roads[ri]
 		var kind: String = kinds[k][0]
 		var d: Array = VEHICLE_DIMS[kind]
 		# somewhere on the road with room around it (cars don't start out on top of each other)
-		var s0 := randf_range(3.0, float(r["len"]) - 3.0)
+		var lo := minf(3.0, float(r["len"]) * 0.3)
+		var s0 := randf_range(lo, float(r["len"]) - lo)
 		for _try in 12:
 			if not cars.any(func(o): return o["road"] == ri and absf(float(o["s"]) - s0) < 3.0):
 				break
-			s0 = randf_range(3.0, float(r["len"]) - 3.0)
+			s0 = randf_range(lo, float(r["len"]) - lo)
 		var c := {"road": ri, "s": s0, "dir": 1.0 if randf() < 0.5 else -1.0,
 			"speed": 0.0, "max": randf_range(d[2], d[3]) * PACE, "col": CAR_COLORS[randi() % CAR_COLORS.size()], "kind": kind, "art": kinds[k][1],
 			"hl": d[0], "hw": d[1], "wait": 0.0, "pos": Vector2.ZERO, "fwd": Vector2.RIGHT, "wild": kind in WILD_VEHICLES}
@@ -2284,6 +2453,8 @@ func _update_cars(delta: float) -> void:
 			# (an emergency vehicle on its way to a scene gets past the queue: lights flashing, everyone makes way)
 			if o == c or float(o.get("pull", 0.0)) > 0.5 or c.has("park_s"):
 				continue
+			if ((o["pos"] as Vector2) - (c["pos"] as Vector2)).length_squared() > 30.0:
+				continue   # nowhere near (the gap checks below reach about 4.5 m)
 			var need: float = float(c["hl"]) + float(o["hl"])
 			if not c.has("curve") and o["road"] == c["road"] and o["dir"] == c["dir"]:
 				var gap: float = (o["s"] - c["s"]) * c["dir"]
@@ -4143,6 +4314,8 @@ func _draw_ground(vr: Rect2) -> void:
 			var lit := _slope_light(tile)
 			var band := _contour(x, y)
 			# the textured look (see Ground): a stepped light level by slope and a light/dark stripe per contour band
+			if kind == T.SIDEWALK or kind == T.PLAZA:
+				kind = T.GRASS   # the smooth plaza and pavements are drawn over it (see _draw_roads)
 			var gname := _ground_name(kind, winter, fall)
 			if Ground.tex(gname) != null:
 				var light := Ground.band(lit) * (0.95 if band % 2 != 0 and (kind == T.GRASS or kind == T.FOREST) else 1.0)
@@ -4296,17 +4469,29 @@ func _draw_lake(vr: Rect2) -> void:
 
 
 func _draw_roads(vr: Rect2) -> void:
-	var v := vr.grow(60.0)
+	# cull by each piece's whole outline (pavements and junctions reach well past their centres), so nothing pops
+	if road_rects.size() != road_draw.size():
+		road_rects.clear()
+		for seg in road_draw:
+			var r := Rect2(seg[0], Vector2.ZERO)
+			for k in [1, 2]:
+				for q in seg[k]:
+					r = r.expand(q)
+			road_rects.append(r.grow(4.0))
+	var v := vr.grow(8.0)
 	var vis: Array = []
-	for seg in road_draw:
-		if v.has_point(seg[0]):
-			vis.append(seg)
+	for i in road_draw.size():
+		if v.intersects(road_rects[i]):
+			vis.append(road_draw[i])
 	var winter_tint := Color(1.12, 1.13, 1.18) if Season.is_("winter") else Color.WHITE
+	if not plaza_disc.is_empty():
+		Ground.fill(self, plaza_disc, "plaza", Ground.band(_slope_light(PLAZA)), Color(0.86, 0.74, 0.58),
+			Color(1.15, 1.16, 1.2) if Season.is_("winter") else Color.WHITE)
 	for seg in vis:
 		Ground.fill(self, seg[1], "sidewalk", 0.92, Color(0.7, 0.68, 0.64), winter_tint)
 	for seg in vis:
 		Ground.fill(self, seg[2], "asphalt", 1.0, Color(0.33, 0.34, 0.4))
-	var v2 := vr.grow(40.0)
+	var v2 := vr.grow(80.0)
 	for seg in vis:
 		if Ground.tex("asphalt") != null:
 			break
@@ -4314,6 +4499,18 @@ func _draw_roads(vr: Rect2) -> void:
 			draw_rect(Rect2(sp, Vector2(2, 1)), Color(0.27, 0.28, 0.33))
 		if not seg[7].is_empty():
 			draw_colored_polygon(seg[7], Color(0.78, 0.76, 0.72))
+	for d in decals:
+		if v2.has_point(d[0]):
+			var dt: Texture2D = Sprites.sheet("road_decal_%d" % d[1])
+			if dt != null:
+				var sz := dt.get_size()
+				draw_texture_rect(dt, Rect2(d[0] - sz * 0.5, Vector2(-sz.x if d[2] else sz.x, sz.y)), false,
+					Color(1, 1, 1, 0.55) if Season.is_("winter") else Color.WHITE)
+	if Sprites.sheet("road_paint_0") != null:
+		for pq in paint:
+			if v2.has_point(pq[0]):
+				draw_polygon(pq[1], PackedColorArray([pq[4]]), pq[2], Sprites.sheet("road_paint_%d" % pq[3]))
+		return
 	for z in zebra:
 		if v2.has_point(z[0]):
 			draw_colored_polygon(z, Color(0.95, 0.95, 0.92))

@@ -87,7 +87,15 @@ static func draw_strip(ci: CanvasItem, d: Dictionary, name: String, light := 1.0
 	var k := float(art.get_width()) / float(art.get_height())   # (the art's length to its width: it repeats sooner if it's short)
 	if not is_equal_approx(k, 1.0):
 		uv = PackedVector2Array([Vector2(uv[0].x, uv[0].y * k), Vector2(uv[1].x, uv[1].y * k), Vector2(uv[2].x, uv[2].y * k), Vector2(uv[3].x, uv[3].y * k)])
-	ci.draw_polygon(d["base"], PackedColorArray([Color(light * tint.r, light * tint.g, light * tint.b, tint.a)]), uv, art)
+	var c := Color(light * tint.r, light * tint.g, light * tint.b, tint.a)
+	if d.has("fade") or d.has("lights"):   # [the a end, the b end]: fading out into a junction; the light along a slope
+		var f: Vector2 = d.get("fade", Vector2.ONE)
+		var l: Vector2 = d.get("lights", Vector2(light, light)) / maxf(light, 0.001)
+		var ca := Color(c.r * l.x, c.g * l.x, c.b * l.x, c.a * f.x)
+		var cb := Color(c.r * l.y, c.g * l.y, c.b * l.y, c.a * f.y)
+		ci.draw_polygon(d["base"], PackedColorArray([ca, cb, cb, ca]), uv, art)
+	else:
+		ci.draw_polygon(d["base"], PackedColorArray([c]), uv, art)
 	return true
 
 

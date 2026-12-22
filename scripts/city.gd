@@ -1578,7 +1578,7 @@ func _build_road_geometry() -> void:
 			road_draw.append([Iso.to_screen((a + b) * 0.5), _ribbon2(a, b, na, nb, _walk_hw(a), _walk_hw(b)), _ribbon(a, b, na, nb, ROAD_HW), dash,
 				empty if cut_l else _ribbon(a + na * kerb_in, b + nb * kerb_in, na, nb, 0.05), empty if cut_r else _ribbon(a - na * kerb_in, b - nb * kerb_in, na, nb, 0.05), specks,
 				empty if cut_l else _ribbon(a + na * kerb_out, b + nb * kerb_out, na, nb, 0.12),
-				{} if _in_mouth(mid, ri) else Ground.plowed(a, b, na, nb, ROAD_HW, 0.0, 0.0, float(cum[i]), float(cum[i + 1]))])
+				{} if _in_mouth(mid, ri) else _faded(Ground.plowed(a, b, na, nb, ROAD_HW, 0.0, 0.0, float(cum[i]), float(cum[i + 1])), a, b)])
 	# Pave every junction: the arms' edges joined by rounded kerb corners (a curve from one arm's edge round to
 	# the next arm's, through the corner where the two edges would meet), the pavement ring then the asphalt.
 	for j in junctions:
@@ -1701,6 +1701,22 @@ func _paint_col(prng: RandomNumberGenerator, yellow: bool) -> Color:
 
 func _paint_kind(prng: RandomNumberGenerator) -> int:
 	return prng.randi_range(6, 8) if prng.randf() < 0.18 else prng.randi_range(0, 5)
+
+
+## A street's road art fades out as it comes into a junction (onto the junction's own surface, drawn under it), so
+## there's no hard edge where one meets the other: `d` gets "fade" [at a, at b] when either end is that close.
+func _faded(d: Dictionary, a: Vector2, b: Vector2) -> Dictionary:
+	var f := Vector2(_junction_fade(a), _junction_fade(b))
+	if f.x < 1.0 or f.y < 1.0:
+		d["fade"] = f
+	return d
+
+
+func _junction_fade(p: Vector2) -> float:
+	var dmin := INF
+	for j in junctions:
+		dmin = minf(dmin, (j["pos"] as Vector2).distance_to(p))
+	return smoothstep(ROAD_HW + 0.3, JUNCTION_ARM + 1.2, dmin)
 
 
 func _ribbon(a: Vector2, b: Vector2, na: Vector2, nb: Vector2, hw: float) -> PackedVector2Array:
@@ -4490,9 +4506,16 @@ func _draw_roads(vr: Rect2) -> void:
 			Color(1.15, 1.16, 1.2) if Season.is_("winter") else Color.WHITE)
 	for seg in vis:
 		Ground.fill(self, seg[1], "sidewalk", 0.92, Color(0.7, 0.68, 0.64), winter_tint)
-	for seg in vis:   # the streets in PixelLab art that runs along them (art/road_asphalt.png), the junctions in plain tarmac
-		if (seg[8] as Dictionary).is_empty() or not Ground.draw_strip(self, seg[8], "asphalt"):
-			Ground.fill(self, seg[2], "asphalt", 1.0, Color(0.33, 0.34, 0.4))
+	# the streets in PixelLab art that runs along them (art/road_asphalt.png); the junctions in a tile of the same art
+	# (ground_asphalt_street.png), which also lies under the streets' ends where they fade into a junction
+	var tarmac := "asphalt_street" if Ground.tex("asphalt_street") != null and Sprites.sheet("road_asphalt") != null else "asphalt"
+	for seg in vis:
+		var d: Dictionary = seg[8]
+		if d.is_empty() or d.has("fade") or tarmac == "asphalt":
+			Ground.fill(self, seg[2], tarmac, 1.0, Color(0.33, 0.34, 0.4))
+	for seg in vis:
+		if not (seg[8] as Dictionary).is_empty():
+			Ground.draw_strip(self, seg[8], "asphalt")
 	var v2 := vr.grow(80.0)
 	for seg in vis:
 		if Ground.tex("asphalt") != null:
@@ -4531,8 +4554,9 @@ func _draw_roads(vr: Rect2) -> void:
 func _draw_road_snow(vis: Array) -> void:
 	if not Season.is_("winter"):
 		return
-	for seg in vis:
-		if (seg[8] as Dictionary).is_empty():
+	for seg in vis:   # churned slush in the junctions, and under the streets' ends where they fade into one
+		var d: Dictionary = seg[8]
+		if d.is_empty() or d.has("fade"):
 			Ground.draw_plowed(self, {"base": seg[2], "tracks": [], "ridges": [], "banks": [], "lumps": PackedVector2Array()})
 	for seg in vis:
 		if not (seg[8] as Dictionary).is_empty():

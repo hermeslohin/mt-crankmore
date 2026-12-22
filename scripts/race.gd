@@ -1843,6 +1843,26 @@ func _build_road_geometry() -> void:
 		if not road_buckets.has(d):
 			road_buckets[d] = []
 		road_buckets[d].append(i)
+	# the road art is lit smoothly along the road, easing from one band of light into the next over a few tiles, not
+	# in steps (each piece's light is the average over its neighbours, and each end meets the next piece's)
+	var n := road_segs.size()
+	var avg := PackedFloat32Array()
+	avg.resize(n)
+	for k in n:
+		var sum := 0.0
+		var cnt := 0
+		for q in range(maxi(k - 6, 0), mini(k + 7, n)):
+			sum += float(road_segs[q]["light"])
+			cnt += 1
+		avg[k] = sum / cnt
+	for k in n:
+		var sg: Dictionary = road_segs[k]
+		if not sg.has("strip"):
+			continue
+		var lights := Vector2((avg[maxi(k - 1, 0)] + avg[k]) * 0.5, (avg[k] + avg[mini(k + 1, n - 1)]) * 0.5)
+		sg["strip"]["lights"] = lights
+		if sg.has("plow"):
+			sg["plow"]["lights"] = lights
 
 
 ## What each kind of animal does (see _step_animals): the skittish ones bolt when a rider gets close, some dash across

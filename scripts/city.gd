@@ -1577,7 +1577,8 @@ func _build_road_geometry() -> void:
 				decals.append([Iso.to_screen(mid + nm * lat), kind, prng.randf() < 0.5])
 			road_draw.append([Iso.to_screen((a + b) * 0.5), _ribbon2(a, b, na, nb, _walk_hw(a), _walk_hw(b)), _ribbon(a, b, na, nb, ROAD_HW), dash,
 				empty if cut_l else _ribbon(a + na * kerb_in, b + nb * kerb_in, na, nb, 0.05), empty if cut_r else _ribbon(a - na * kerb_in, b - nb * kerb_in, na, nb, 0.05), specks,
-				empty if cut_l else _ribbon(a + na * kerb_out, b + nb * kerb_out, na, nb, 0.12)])
+				empty if cut_l else _ribbon(a + na * kerb_out, b + nb * kerb_out, na, nb, 0.12),
+				{} if _in_mouth(mid, ri) else Ground.plowed(a, b, na, nb, ROAD_HW, 0.0, 0.0, float(cum[i]), float(cum[i + 1]))])
 	# Pave every junction: the arms' edges joined by rounded kerb corners (a curve from one arm's edge round to
 	# the next arm's, through the corner where the two edges would meet), the pavement ring then the asphalt.
 	for j in junctions:
@@ -1632,7 +1633,7 @@ func _build_road_geometry() -> void:
 					var t := q / 10.0
 					poly.append(al.lerp(ctrl, t).lerp(ctrl.lerp(br, t), t))
 			polys.append(_to_screen_poly(poly))
-		road_draw.append([Iso.to_screen(j["pos"]), polys[0], polys[1], empty, empty, empty, empty, empty])
+		road_draw.append([Iso.to_screen(j["pos"]), polys[0], polys[1], empty, empty, empty, empty, empty, {}])
 	# the plaza: a smooth disc of cobbles under the loop road (the tiles under it are drawn as grass)
 	var disc := PackedVector2Array()
 	for k in 64:
@@ -4510,6 +4511,7 @@ func _draw_roads(vr: Rect2) -> void:
 		for pq in paint:
 			if v2.has_point(pq[0]):
 				draw_polygon(pq[1], PackedColorArray([pq[4]]), pq[2], Sprites.sheet("road_paint_%d" % pq[3]))
+		_draw_road_snow(vis)
 		return
 	for z in zebra:
 		if v2.has_point(z[0]):
@@ -4520,6 +4522,20 @@ func _draw_roads(vr: Rect2) -> void:
 				draw_colored_polygon(seg[k], Color(0.85, 0.85, 0.82))
 		if not seg[3].is_empty():
 			draw_colored_polygon(seg[3], Color(1.0, 0.84, 0.25))
+	_draw_road_snow(vis)
+
+
+## Winter: the streets have been plowed and driven on since: a thin packed layer with tyre tracks worn through it and
+## banks along the kerbs (Ground.plowed). The junctions get the packed layer, churned by every car turning.
+func _draw_road_snow(vis: Array) -> void:
+	if not Season.is_("winter"):
+		return
+	for seg in vis:
+		if (seg[8] as Dictionary).is_empty():
+			Ground.draw_plowed(self, {"base": seg[2], "tracks": [], "ridges": [], "banks": [], "lumps": PackedVector2Array()})
+	for seg in vis:
+		if not (seg[8] as Dictionary).is_empty():
+			Ground.draw_plowed(self, seg[8])
 
 
 func _ring(center: Vector2, radius: float, col: Color, width: float, z: float = 0.0) -> void:

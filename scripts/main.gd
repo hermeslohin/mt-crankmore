@@ -1661,7 +1661,7 @@ func _debug_video() -> void:
 			if spot.begins_with("x"):
 				var c: Dictionary = race.life.crossings[spot.substr(1).to_int()]
 				at = float(c["s"]) - 12.0
-				race.life.t_ = (float(c["y"]) - 5.5 - 5.0 * race.life.TRAIN_SPEED / 4.0 - race.life.rail_y0) / race.life.TRAIN_SPEED
+				race.life.t_ = race.life.train_t_at(float(c["y"]) - 13.0)
 			elif spot == "bear":
 				for an in race.animals:
 					if an["kind"] == "bear":
@@ -1714,7 +1714,7 @@ func _debug_race_at() -> void:
 		if spot.begins_with("x"):
 			var c: Dictionary = race.life.crossings[spot.substr(1).to_int()]
 			at = float(c["s"]) - 7.0
-			race.life.t_ = (float(c["y"]) - 5.5 - race.life.rail_y0) / race.life.TRAIN_SPEED
+			race.life.t_ = race.life.train_t_at(float(c["y"]) - 2.0)
 		elif spot == "bear":   # just short of the first bear
 			for an in race.animals:
 				if an["kind"] == "bear":

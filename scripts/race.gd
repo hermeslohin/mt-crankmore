@@ -1812,6 +1812,8 @@ func _build_road_geometry() -> void:
 			"light": Ground.band(1.0 - clampf(grade_a[i], -0.1, 0.12) * 1.6)}
 		if velo:
 			_velo_segment(seg, i)
+		elif Season.bare():   # winter: plowed, then ridden and driven on (Ground.plowed)
+			seg["plow"] = Ground.plowed(pa, pb, ua, ub, ROAD_HW, za, zb, s_m[i] / M_PER_TILE, s_m[i + 1] / M_PER_TILE)
 		if paved() and i % 8 < 4:   # the road race: a dashed yellow line down the middle
 			seg["dash"] = PackedVector2Array([Iso.to_screen(pa - ua * 0.05, za + 0.5), Iso.to_screen(pb - ub * 0.05, zb + 0.5),
 				Iso.to_screen(pb + ub * 0.05, zb + 0.5), Iso.to_screen(pa + ua * 0.05, za + 0.5)])
@@ -3298,6 +3300,8 @@ func _draw() -> void:
 					for pb in seg["pebbles"]:
 						draw_rect(Rect2(pb, Vector2(2, 1)), Color(0.5, 0.44, 0.36) if pi_ % 2 == 0 else (Season.SNOW if Season.bare() else Color(0.86, 0.8, 0.68)))
 						pi_ += 1
+				if seg.has("plow"):
+					Ground.draw_plowed(self, seg["plow"], float(seg["light"]))
 	if velo:
 		for d in range(d0, d1 + 1):
 			if road_buckets.has(d):

@@ -289,7 +289,7 @@ The macOS export needs `textures/vram_compression/import_s3tc_bptc=true` (alread
 
 ## The website
 
-`docs/` is the game's site on GitHub Pages, published from `docs/` on the `dev` branch (switch it to `main` in the repository's Pages settings once `main` has it): `index.html` is the home page. `.nojekyll` makes Pages serve the files as they are, so the Markdown documents in `docs/` (this one and `difficulty.md`, balance and formulas) are read on GitHub rather than on the site. The screenshots are the README's: regenerate them with `PIZZA_DEBUG=readme`.
+`docs/` is the game's site on GitHub Pages, published from `docs/` on the `main` branch, so changes to the site go live when `dev` is merged into `main`: `index.html` is the home page. `.nojekyll` makes Pages serve the files as they are, so the Markdown documents in `docs/` (this one and `difficulty.md`, balance and formulas) are read on GitHub rather than on the site. The screenshots are the README's: regenerate them with `PIZZA_DEBUG=readme`.
 
 
 ## The trailer

@@ -1503,6 +1503,9 @@ func _build_road_geometry() -> void:
 				b = pts[1]
 			var t := (b - a).normalized()
 			normals[i] = Vector2(-t.y, t.x)
+		var lims := _edge_limits(pts, r["closed"])   # [left, right]: how far out each side can reach before it folds
+		var lim_l: PackedFloat32Array = lims[0]
+		var lim_r: PackedFloat32Array = lims[1]
 		# the edge lines change wear in stretches of a few tiles, not every tile
 		var edge_kind := [_paint_kind(prng), _paint_kind(prng)]
 		var edge_col := [_paint_col(prng, false), _paint_col(prng, false)]
@@ -1522,8 +1525,13 @@ func _build_road_geometry() -> void:
 			var empty := PackedVector2Array()
 			var kerb_in := ROAD_HW - 0.18   # the white edge line
 			var kerb_out := ROAD_HW + 0.18  # the kerb stone
-			var cut_l := _in_mouth(mid + nm * kerb_in, ri) or _in_mouth(mid + nm * kerb_out, ri)
-			var cut_r := _in_mouth(mid - nm * kerb_in, ri)
+			var la := lim_l[i]
+			var lb := lim_l[i + 1]
+			var ra := lim_r[i]
+			var rb := lim_r[i + 1]
+			# (on the inside of a bend tighter than the road is wide, the kerb lines would cross over: left out there)
+			var cut_l := _in_mouth(mid + nm * kerb_in, ri) or _in_mouth(mid + nm * kerb_out, ri) or minf(la, lb) < kerb_out
+			var cut_r := _in_mouth(mid - nm * kerb_in, ri) or minf(ra, rb) < kerb_out
 			var specks := PackedVector2Array()
 			for k in 3:
 				specks.append(Iso.to_screen(a.lerp(b, rng.randf()) + na * rng.randf_range(-0.85, 0.85) * ROAD_HW))
@@ -1575,10 +1583,17 @@ func _build_road_geometry() -> void:
 					kind = [12, 13][prng.randi() % 2]                # drains, at the kerb
 					lat = signf(lat) * (ROAD_HW - 0.3)
 				decals.append([Iso.to_screen(mid + nm * lat), kind, prng.randf() < 0.5])
-			road_draw.append([Iso.to_screen((a + b) * 0.5), _ribbon2(a, b, na, nb, _walk_hw(a), _walk_hw(b)), _ribbon(a, b, na, nb, ROAD_HW), dash,
+			var wa := _walk_hw(a)
+			var wb := _walk_hw(b)
+			road_draw.append([Iso.to_screen((a + b) * 0.5),
+				_ribbon_lr(a, b, na, nb, minf(wa, la), minf(wb, lb), minf(wa, ra), minf(wb, rb)),
+				_ribbon_lr(a, b, na, nb, minf(ROAD_HW, la), minf(ROAD_HW, lb), minf(ROAD_HW, ra), minf(ROAD_HW, rb)), dash,
 				empty if cut_l else _ribbon(a + na * kerb_in, b + nb * kerb_in, na, nb, 0.05), empty if cut_r else _ribbon(a - na * kerb_in, b - nb * kerb_in, na, nb, 0.05), specks,
 				empty if cut_l else _ribbon(a + na * kerb_out, b + nb * kerb_out, na, nb, 0.12),
-				{} if _in_mouth(mid, ri) else _faded(Ground.plowed(a, b, na, nb, ROAD_HW, 0.0, 0.0, float(cum[i]), float(cum[i + 1])), a, b)])
+				{} if _in_mouth(mid, ri) else _faded(_clamp_strip(Ground.plowed(a, b, na, nb, ROAD_HW, 0.0, 0.0, float(cum[i]), float(cum[i + 1])),
+					ROAD_HW + Ground.PLOW_KERB, a, b, na, nb, la, lb, ra, rb, 0.2), a, b),
+				{} if _in_mouth(mid, ri) else _faded(_clamp_strip(Ground.strip(a, b, na, nb, ROAD_HW, 0.0, 0.0, float(cum[i]), float(cum[i + 1])),
+					ROAD_HW, a, b, na, nb, la, lb, ra, rb, 0.0), a, b)])
 	# Pave every junction: the arms' edges joined by rounded kerb corners (a curve from one arm's edge round to
 	# the next arm's, through the corner where the two edges would meet), the pavement ring then the asphalt.
 	for j in junctions:
@@ -1633,7 +1648,7 @@ func _build_road_geometry() -> void:
 					var t := q / 10.0
 					poly.append(al.lerp(ctrl, t).lerp(ctrl.lerp(br, t), t))
 			polys.append(_to_screen_poly(poly))
-		road_draw.append([Iso.to_screen(j["pos"]), polys[0], polys[1], empty, empty, empty, empty, empty, {}])
+		road_draw.append([Iso.to_screen(j["pos"]), polys[0], polys[1], empty, empty, empty, empty, empty, {}, {}])
 	# the plaza: a smooth disc of cobbles under the loop road (the tiles under it are drawn as grass)
 	var disc := PackedVector2Array()
 	for k in 64:
@@ -1701,6 +1716,63 @@ func _paint_col(prng: RandomNumberGenerator, yellow: bool) -> Color:
 
 func _paint_kind(prng: RandomNumberGenerator) -> int:
 	return prng.randi_range(6, 8) if prng.randf() < 0.18 else prng.randi_range(0, 5)
+
+
+## How far each side of a road can reach out from its middle at each point before its edge would cross back over
+## itself on the inside of a bend: [left, right] (left along +normal), INF on the outside of a bend and on a straight.
+## The radius is measured over a few points either side, so small wiggles don't count.
+func _edge_limits(pts: PackedVector2Array, closed: bool) -> Array:
+	var n := pts.size()
+	var ll := PackedFloat32Array()
+	var rr := PackedFloat32Array()
+	ll.resize(n)
+	rr.resize(n)
+	for i in n:
+		ll[i] = INF
+		rr[i] = INF
+		var i0 := i - 3
+		var i1 := i + 3
+		if closed:
+			i0 = posmod(i0, n - 1)
+			i1 = posmod(i1, n - 1)
+		elif i0 < 0 or i1 >= n:
+			continue
+		var p0 := pts[i0]
+		var p1 := pts[i]
+		var p2 := pts[i1]
+		var cross := (p1 - p0).cross(p2 - p1)
+		var area2 := absf(cross)
+		if area2 < 1e-5:
+			continue
+		var rad := p0.distance_to(p1) * p1.distance_to(p2) * p2.distance_to(p0) / (2.0 * area2)   # circumradius
+		if cross > 0.0:
+			ll[i] = rad * 0.9   # turning toward +normal: the left side is the inside
+		else:
+			rr[i] = rad * 0.9
+	return [ll, rr]
+
+
+## A ribbon with its own reach on each side: left (along +normal) la at a and lb at b, right ra and rb.
+func _ribbon_lr(a: Vector2, b: Vector2, na: Vector2, nb: Vector2, la: float, lb: float, ra: float, rb: float) -> PackedVector2Array:
+	# (drawn as a quad, which fills even if it folds a little where the inside of a bend is cut back: no fixing up, so
+	# it meets its neighbours corner to corner)
+	return PackedVector2Array([Iso.to_screen(a + na * la), Iso.to_screen(b + nb * lb), Iso.to_screen(b - nb * rb), Iso.to_screen(a - na * ra)])
+
+
+## A strip of road art (Ground.strip / Ground.plowed, half width bw) cut back on the inside of a tight bend to the
+## reaches la..rb (see _edge_limits), its art cut back with it.
+func _clamp_strip(d: Dictionary, bw: float, a: Vector2, b: Vector2, na: Vector2, nb: Vector2, la: float, lb: float, ra: float, rb: float, z: float) -> Dictionary:
+	if minf(minf(la, lb), minf(ra, rb)) >= bw:
+		return d
+	var l0 := minf(bw, la)
+	var l1 := minf(bw, lb)
+	var r0 := minf(bw, ra)
+	var r1 := minf(bw, rb)
+	var uv: PackedVector2Array = d["uv"]
+	d["base"] = PackedVector2Array([Iso.to_screen(a - na * r0, z), Iso.to_screen(b - nb * r1, z), Iso.to_screen(b + nb * l1, z), Iso.to_screen(a + na * l0, z)])
+	d["uv"] = PackedVector2Array([Vector2((bw - r0) / (2.0 * bw), uv[0].y), Vector2((bw - r1) / (2.0 * bw), uv[1].y),
+		Vector2((bw + l1) / (2.0 * bw), uv[2].y), Vector2((bw + l0) / (2.0 * bw), uv[3].y)])
+	return d
 
 
 ## A street's road art fades out as it comes into a junction (onto the junction's own surface, drawn under it), so
@@ -4510,12 +4582,12 @@ func _draw_roads(vr: Rect2) -> void:
 	# (ground_asphalt_street.png), which also lies under the streets' ends where they fade into a junction
 	var tarmac := "asphalt_street" if Ground.tex("asphalt_street") != null and Sprites.sheet("road_asphalt") != null else "asphalt"
 	for seg in vis:
-		var d: Dictionary = seg[8]
+		var d: Dictionary = seg[9]
 		if d.is_empty() or d.has("fade") or tarmac == "asphalt":
 			Ground.fill(self, seg[2], tarmac, 1.0, Color(0.33, 0.34, 0.4))
 	for seg in vis:
-		if not (seg[8] as Dictionary).is_empty():
-			Ground.draw_strip(self, seg[8], "asphalt")
+		if not (seg[9] as Dictionary).is_empty():
+			Ground.draw_strip(self, seg[9], "asphalt")
 	var v2 := vr.grow(80.0)
 	for seg in vis:
 		if Ground.tex("asphalt") != null:

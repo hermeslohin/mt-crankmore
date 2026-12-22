@@ -1577,6 +1577,8 @@ func _debug_race_arrow() -> void:
 	var backup := FileAccess.get_file_as_string(Game.SAVE_PATH)
 	var out := OS.get_environment("PIZZA_OUT") if OS.has_environment("PIZZA_OUT") else ProjectSettings.globalize_path("res://docs")
 	_start_game()
+	if OS.has_environment("PIZZA_SHOP"):   # start at pizza shop n instead (the race then takes another route)
+		city.place_on(city.shops[OS.get_environment("PIZZA_SHOP").to_int() % city.shops.size()])
 	Input.action_press("pedal")
 	await get_tree().create_timer(1.5).timeout
 	city.start_challenge("race")

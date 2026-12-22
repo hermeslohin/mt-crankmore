@@ -25,7 +25,7 @@ Pedal a **bicycle trainer** (Bluetooth or Wi-Fi, optionally with handlebar contr
 
 | | |
 |---|---|
-| ![Switchback climb with cliffs on Mt. Crankmore](docs/switchbacks.png) | ![Racing the hot rod: a red arrow painted on the road for the turn](docs/race_arrow.png) |
+| ![Switchback climb in the snow on Mt. Crankmore](docs/switchbacks.png) | ![Racing the hot rod: a red arrow painted on the road for the turn](docs/race_arrow.png) |
 | ![Caught by the bear: the ski patrol wheels your bike away](docs/bear.png) | ![Night in the village, street lamps on](docs/night.png) |
 
 ![The sprite viewer](docs/sprite_viewer.png)

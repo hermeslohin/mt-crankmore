@@ -103,6 +103,7 @@ static func draw_strip(ci: CanvasItem, d: Dictionary, name: String, light := 1.0
 # Winter roads: plowed, then driven on
 # ---------------------------------------------------------------------
 
+const PLOW_KERB := 0.4         # tiles the snow banks reach out over the kerb
 const PLOW_TRACK_W := 0.12      # half a tyre track's width (tiles)
 const PLOW_SLUSH := Color(0.27, 0.28, 0.33, 0.72)    # where the tyres have worn through to wet road
 const PLOW_PACKED := Color(0.86, 0.89, 0.95, 0.5)    # the thin layer the plow left
@@ -122,9 +123,11 @@ static func plowed(a: Vector2, b: Vector2, na: Vector2, nb: Vector2, hw: float, 
 		return 0.05 * sin(s * 0.9 + k * 1.7) + 0.025 * sin(s * 2.3 + k * 0.6)
 	# the PixelLab art (art/road_snow.png) runs along the road: across it spans the road, and it repeats every
 	# road-width of length so it keeps its shape
-	var va := sa / (2.0 * hw)
-	var vb := sb / (2.0 * hw)
-	var out := {"base": strip.call(-hw, hw, -hw, hw, 0.2), "uv": PackedVector2Array([Vector2(0, va), Vector2(0, vb), Vector2(1, vb), Vector2(1, va)]), "tracks": [], "ridges": [], "banks": [], "lumps": PackedVector2Array(),
+	# (the art's banks go up over the kerb, where the plow pushed the snow, so the lanes in it are the road's own)
+	var bw := hw + PLOW_KERB
+	var va := sa / (2.0 * bw)
+	var vb := sb / (2.0 * bw)
+	var out := {"base": strip.call(-bw, bw, -bw, bw, 0.2), "uv": PackedVector2Array([Vector2(0, va), Vector2(0, vb), Vector2(1, vb), Vector2(1, va)]), "tracks": [], "ridges": [], "banks": [], "lumps": PackedVector2Array(),
 		"tread": PackedVector2Array(), "wear": 0.8 + 0.2 * sin(sa * 0.45 + a.x * 0.1)}
 	var lane := hw * 0.5
 	var wheel := minf(0.34, hw * 0.22)

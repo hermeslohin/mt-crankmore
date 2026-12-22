@@ -196,7 +196,12 @@ func _ready() -> void:
 	Game.rival_say.connect(func(rival: int, text: String): bubbles[rival + 1] = {"text": text, "t": 4.5})
 
 
+var cam_hold := Vector2.INF   # dev helper (the trailer's scenes): the camera stays here instead of following you
+
+
 func cam_target() -> Vector2:
+	if cam_hold != Vector2.INF:
+		return cam_hold
 	if riders.is_empty():
 		return Iso.to_screen(_pose(0.0, 0.0)["pos"], 120.0)
 	var p := _pose(riders[0]["s"], riders[0]["lat"])

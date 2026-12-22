@@ -1658,10 +1658,14 @@ func _debug_video() -> void:
 			Input.action_press("pedal")
 			var spot := OS.get_environment("PIZZA_SPOTS")
 			var at := 0.0
-			if spot.begins_with("x"):
+			if spot.begins_with("x"):   # PIZZA_BACK metres short of crossing k, the train PIZZA_TRAIN_IN seconds away
 				var c: Dictionary = race.life.crossings[spot.substr(1).to_int()]
-				at = float(c["s"]) - 12.0
-				race.life.t_ = race.life.train_t_at(float(c["y"]) - 13.0)
+				at = float(c["s"]) - (OS.get_environment("PIZZA_BACK").to_float() if OS.has_environment("PIZZA_BACK") else 12.0)
+				var train_in := OS.get_environment("PIZZA_TRAIN_IN").to_float() if OS.has_environment("PIZZA_TRAIN_IN") else 5.0
+				race.life.t_ = race.life.train_t_at(float(c["y"])) - train_in
+				if OS.get_environment("PIZZA_CAM") == "crossing":   # hold the camera on the crossing
+					var cp := Vector2(race.life.rail_x, float(c["y"]))
+					race.cam_hold = Iso.to_screen(cp, race._tz(cp) + 24.0) + Vector2(-30, 55)
 			elif spot == "bear":
 				for an in race.animals:
 					if an["kind"] == "bear":
@@ -1676,6 +1680,9 @@ func _debug_video() -> void:
 				at = spot.to_float()
 			if at > 0.0:
 				race.debug_place(at)
+			if OS.get_environment("PIZZA_PEDAL") == "0":   # you wait (and watch); the rivals ride on
+				Input.action_release("pedal")
+				race.riders[0]["v"] = 0.0
 			await get_tree().create_timer(secs).timeout
 		"shop", "menu":
 			Game.money = 3000

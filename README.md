@@ -25,14 +25,14 @@ Pedal a **bicycle trainer** (Bluetooth or Wi-Fi, optionally with handlebar contr
 
 | | |
 |---|---|
-| ![Switchback climb with cliffs on Mt. Crankmore](docs/switchbacks.png) | ![Racing the hot rod: a red arrow painted on the road for the turn](docs/race_arrow.png) |
+| ![Switchback climb in the snow on Mt. Crankmore](docs/switchbacks.png) | ![Racing the hot rod: a red arrow painted on the road for the turn](docs/race_arrow.png) |
 | ![Caught by the bear: the ski patrol wheels your bike away](docs/bear.png) | ![Night in the village, street lamps on](docs/night.png) |
 
 ![The sprite viewer](docs/sprite_viewer.png)
 
 ## Play
 
-Download the latest build for your system from the [Releases page](https://github.com/hermeslohin/mt-crankmore/releases) (currently **0.14.0**):
+Download the latest build for your system from the [Releases page](https://github.com/hermeslohin/mt-crankmore/releases) (currently **0.15.0**):
 
 | Platform | File | How to run |
 |---|---|---|

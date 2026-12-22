@@ -39,9 +39,16 @@ const FLYOVER_EVERY := [90.0, 240.0]   # seconds between the air ambulance flyin
 const FLYOVER_SPEED := 9.0    # tiles a second
 const FLYOVER_ALT := 190.0    # px up
 const FLYOVER_HALF := 34.0    # tiles: it comes in from this far off to one side of you and goes as far off the other
-const TRAIN_SPEED := 4.5      # tiles per second
-const TRAIN_GAP := 1.9        # tiles between the cars
-const TRAIN_CYCLE := 75.0     # seconds between trains
+const TRAIN_SPEED := 2.6      # tiles per second
+const TRAIN_CARS := [0.0, 1.3, 2.75]   # tiles from the front of the train to each car's middle: loco, carriage, carriage
+const TRAIN_HALF := [0.6, 0.7, 0.7]    # half each car's length (tiles)
+const TRAIN_LEN := 3.45       # tiles from the loco's middle to the back of the last car
+const TRAIN_LEAD := 9.0       # seconds the train is on its way before it reaches the bottom of the line (so the gates there close too)
+const TRAIN_CYCLE := 75.0     # seconds between trains (more if the line is long)
+const GATE_WARN := 7.0        # seconds before the train reaches a crossing that its lights start
+const GATE_SHUT := 5.0        # ... and that its gates start coming down
+const GATE_MOVE := 1.6        # seconds a gate takes to come down or go up
+const GATE_AFTER := 1.0       # seconds after the train has gone by that the gates start going up
 
 var race                       # the Race node
 var rail_x := -1.0             # world x of the railway (-1 = none)
@@ -367,37 +374,136 @@ func _build_railway(rng: RandomNumberGenerator, length: float) -> void:
 		race._put_static(2, {"kind": "sprite", "name": "race_rail_station", "pos": sp, "z": race._tz(sp), "flip": false}, [])
 
 
-## Where the front of the train is (world y), or -1 when no train is out.
+## Seconds from one train to the next: long enough for the whole run, from TRAIN_LEAD before the bottom to the last
+## car clear of the top.
+func train_cycle() -> float:
+	return maxf(TRAIN_CYCLE, TRAIN_LEAD + (rail_y1 - rail_y0 + TRAIN_LEN) / TRAIN_SPEED + GATE_AFTER + GATE_MOVE + 5.0)
+
+
+## Where the front of the train is (world y), or -1 when no train is out. It runs up the line from TRAIN_LEAD seconds
+## below the bottom (out of sight, but the gates already know it's coming) until it's gone off the top.
 func train_y() -> float:
 	if rail_x < 0.0:
 		return -1.0
-	var u := fposmod(t_, TRAIN_CYCLE)
-	var run := (rail_y1 - rail_y0 + TRAIN_GAP * 3.0) / TRAIN_SPEED
-	if u > run:
-		return -1.0
-	return rail_y0 + u * TRAIN_SPEED
+	var y := rail_y0 + (fposmod(t_, train_cycle()) - TRAIN_LEAD) * TRAIN_SPEED
+	return y if y - TRAIN_LEN <= rail_y1 + (GATE_AFTER + GATE_MOVE) * TRAIN_SPEED else -1.0
 
 
-## True when the point `p` (world) is on the train: within a car's length of any of its three cars, on the rails.
+## The clock time (t_) that puts the front of the train at `y`: for the debug scenes.
+func train_t_at(y: float) -> float:
+	return TRAIN_LEAD + (y - rail_y0) / TRAIN_SPEED
+
+
+## True when the point `p` (world) is on the train: within one of its cars, on the rails.
 func train_hits(p: Vector2) -> bool:
 	var ty := train_y()
 	if ty < 0.0 or absf(p.x - rail_x) > 0.95:
 		return false
-	for k in 3:
-		if absf(p.y - (ty - k * TRAIN_GAP)) < TRAIN_GAP * 0.5 + 0.2:
+	for k in TRAIN_CARS.size():
+		var y: float = ty - float(TRAIN_CARS[k])
+		if y >= rail_y0 and y <= rail_y1 and absf(p.y - y) < float(TRAIN_HALF[k]) + 0.2:
 			return true
 	return false
 
 
+## Seconds until the train reaches the crossing at `y` (0 while it's on it), or -1 once it has gone by (or none's out);
+## second value: seconds since its last car cleared the crossing (-1 if it hasn't).
+func _crossing_times(y: float) -> Vector2:
+	var ty := train_y()
+	if ty < -0.5:
+		return Vector2(-1.0, -1.0)
+	var front := ty + float(TRAIN_HALF[0])
+	var back := ty - TRAIN_LEN
+	if front < y - 0.6:
+		return Vector2((y - 0.6 - front) / TRAIN_SPEED, -1.0)
+	if back <= y + 0.6:
+		return Vector2(0.0, -1.0)
+	return Vector2(-1.0, (back - y - 0.6) / TRAIN_SPEED)
+
+
 ## True while a train is close to the crossing at `y`: the lights flash.
 func crossing_live(y: float) -> bool:
-	var ty := train_y()
-	return ty >= 0.0 and ty > y - 7.0 and ty - TRAIN_GAP * 3.0 < y + 2.0
+	var c := _crossing_times(y)
+	return (c.x >= 0.0 and c.x < GATE_WARN) or (c.y >= 0.0 and c.y < GATE_AFTER + GATE_MOVE)
 
 
-## The railway on the ground: sleepers and two rails, drawn after the road so it crosses over it.
+## How far down the gates at the crossing at `y` are: 0 up, 1 across the road.
+func gate_down(y: float) -> float:
+	var c := _crossing_times(y)
+	if c.x >= 0.0:
+		return clampf((GATE_SHUT - c.x) / GATE_MOVE, 0.0, 1.0)
+	if c.y >= 0.0:
+		return clampf(1.0 - (c.y - GATE_AFTER) / GATE_MOVE, 0.0, 1.0)
+	return 0.0
+
+
+## Winter on a piece of track (middle at world y): snow along both sides of the ballast where the plow threw it, and
+## drifts caught between the sleepers. The rails themselves stay clear (the trains see to that).
+func _draw_track_snow(ci: CanvasItem, y: float) -> void:
+	var snow := Season.SNOW
+	var at := func(x: float, yy: float) -> Vector2:
+		var q := Vector2(rail_x + x, yy)
+		return Iso.to_screen(q, race._tz(q) + 1.6)
+	var y0 := y - TRACK_PIECE * 0.5
+	var y1 := y + TRACK_PIECE * 0.5
+	var on_road := func(yy: float) -> bool:   # (the level crossings are kept clear)
+		for c in crossings:
+			if absf(yy - float(c["y"])) < race.ROAD_HW + 0.35:
+				return true
+		return false
+	var outer := func(yy: float, side: float) -> float:
+		return side * (0.72 + 0.05 * sin(yy * 3.1 + side))
+	var inner := func(yy: float, side: float) -> float:
+		return side * (0.52 + 0.04 * sin(yy * 4.3 + side * 2.0))
+	var n := 8
+	for side in [-1.0, 1.0]:   # the banks along the ballast's edges, lumpy
+		for q in n:
+			var ya := lerpf(y0, y1, float(q) / n)
+			var yb := lerpf(y0, y1, float(q + 1) / n)
+			if on_road.call(ya) or on_road.call(yb):
+				continue
+			ci.draw_colored_polygon(PackedVector2Array([at.call(outer.call(ya, side), ya), at.call(outer.call(yb, side), yb),
+				at.call(inner.call(yb, side), yb), at.call(inner.call(ya, side), ya)]), snow)
+	for q in 4:   # in the gaps between the sleepers: a heap in the middle, a little by each rail's outside
+		var yy := y0 + q * 0.5
+		if on_road.call(yy):
+			continue
+		var h := int(absf(yy * 13.0)) % 3
+		var c: Vector2 = at.call(0.0, yy)
+		ci.draw_rect(Rect2(c + Vector2(-3 - h, -1), Vector2(6 + h, 2)), snow)
+		for side in [-1.0, 1.0]:
+			var e: Vector2 = at.call(side * 0.4, yy + 0.1 * side)
+			ci.draw_rect(Rect2(e + Vector2(-2, -1), Vector2(3 + (h + int(side)) % 2, 2)), Color(snow, 0.85))
+
+
+## The railway on the ground: 2-tile pieces of track (rails on sleepers on gravel, art/race_rail_track.png, made with
+## PixelLab) laid end to end, drawn after the road so they cross over it. Without the art: sleepers and two lines.
+const TRACK_PIECE := 2.0      # tiles of line in one piece of the track art
 func draw_rails(ci: CanvasItem, vr: Rect2) -> void:
 	if rail_x < 0.0:
+		return
+	var tex: Texture2D = Sprites.sheet("race_rail_track")
+	if tex != null:
+		var half := Vector2(tex.get_width(), tex.get_height()) * 0.5
+		var along := Vector2(-32.0, 16.0) * TRACK_PIECE   # the piece's length in the art, end to end
+		var across := Vector2(32.0, 16.0)
+		var winter := Season.bare()
+		var y := rail_y0 + TRACK_PIECE * 0.5
+		while y < rail_y1:
+			var p0 := Vector2(rail_x, y - TRACK_PIECE * 0.5)
+			var p1 := Vector2(rail_x, y + TRACK_PIECE * 0.5)
+			var a := Iso.to_screen(p0, race._tz(p0) + 1.0)
+			var b := Iso.to_screen(p1, race._tz(p1) + 1.0)
+			if vr.grow(80.0).has_point((a + b) * 0.5):
+				# leaned so each end sits on the ground where it is, up or down hill: the art's length maps onto a -> b
+				var art := Transform2D(along, across, Vector2.ZERO)
+				var scr := Transform2D(b - a, across, ((a + b) * 0.5).round())
+				ci.draw_set_transform_matrix(scr * art.affine_inverse())
+				ci.draw_texture(tex, -half, Color(1.1, 1.12, 1.18) if winter else Color.WHITE)
+				ci.draw_set_transform_matrix(Transform2D.IDENTITY)
+				if winter:
+					_draw_track_snow(ci, y)
+			y += TRACK_PIECE
 		return
 	var y := rail_y0
 	var sleeper := Color(0.36, 0.25, 0.16)
@@ -862,12 +968,13 @@ func movers() -> Array:
 	# the train
 	var ty := train_y()
 	if ty >= 0.0:
-		for k in 3:
-			var y := ty - k * TRAIN_GAP
+		var n := TRAIN_CARS.size()
+		for k in n:
+			var y: float = ty - float(TRAIN_CARS[k])
 			if y < rail_y0 or y > rail_y1:
 				continue
 			var p := Vector2(rail_x, y)
-			out.append([p, _draw_train_car.bind(p, k == 0, k == 2)])
+			out.append([p, _draw_train_car.bind(p, k)])
 	return out
 
 
@@ -924,25 +1031,51 @@ func _draw_devil(pz: Dictionary, running: bool) -> void:
 		Sprites.draw_cheer(race, "ped_fan_devil_cheer", at, t_)
 
 
-func _draw_train_car(p: Vector2, loco: bool, last := false) -> void:
+func _draw_train_car(p: Vector2, k: int) -> void:
 	var at := Iso.to_screen(p, race._tz(p) + 2.0)
-	race.draw_colored_polygon(PackedVector2Array([at + Vector2(-20, 0), at + Vector2(0, -9), at + Vector2(20, 0), at + Vector2(0, 9)]), Color(0, 0, 0, 0.22))
+	var h: float = TRAIN_HALF[k]
+	var back := Iso.to_screen(p + Vector2(0.0, -h), race._tz(p) + 2.0) - at
+	race.draw_colored_polygon(PackedVector2Array([at - back + Vector2(-14, 0), at - back + Vector2(0, -7), at + back + Vector2(14, 0), at + back + Vector2(0, 7)]), Color(0, 0, 0, 0.22))
+	if k > 0:   # the drawbar to the car in front, buffers all but touching, so the cars read as one train (drawn first:
+		# the cars cover it and it shows only in the gap)
+		var gap: float = float(TRAIN_CARS[k]) - float(TRAIN_CARS[k - 1])
+		var pf := p + Vector2(0.0, gap)
+		var a := Iso.to_screen(p + Vector2(0.0, h - 0.05), race._tz(p) + 2.0) + Vector2(0, -5)
+		var b := Iso.to_screen(pf + Vector2(0.0, -float(TRAIN_HALF[k - 1]) + 0.05), race._tz(pf) + 2.0) + Vector2(0, -5)
+		race.draw_line(a, b, Iso.OUTLINE, 5.0)
+		race.draw_line(a, b, Color(0.35, 0.33, 0.38), 3.0)
 	# (the train sheets' rows run in their own order: row 0, the one drawn for a heading of +x, is the view along the rails)
-	Sprites.draw_vehicle(race, "obj_train_loco" if loco else "obj_train_carriage", at + Vector2(0, -6), Vector2(1, 0))
-	if not last:   # the coupling to the car behind: a dark bar and a pair of buffers at the join
-		var join := Iso.to_screen(p + Vector2(0.0, -TRAIN_GAP * 0.5), race._tz(p) + 2.0) + Vector2(0, -4)
-		race.draw_line(join + Vector2(-3, 1.5), join + Vector2(3, -1.5), Iso.OUTLINE, 5.0)
-		race.draw_line(join + Vector2(-3, 1.5), join + Vector2(3, -1.5), Color(0.35, 0.33, 0.38), 3.0)
-	if loco and int(t_ * 2.0) % 4 == 0:
+	Sprites.draw_vehicle(race, "obj_train_loco" if k == 0 else "obj_train_carriage", at + Vector2(0, -6), Vector2(1, 0))
+	if k == 0 and int(t_ * 2.0) % 4 == 0:
 		_shout(at + Vector2(0, -60), "TOOT TOOT!", Color(1.0, 0.95, 0.5))
 
 
-## The flashing lights on a level crossing (drawn by Race._draw_deco with the crossing sign).
+## The level crossing: its sign with flashing lights, and a red and white gate that swings down across the road (the
+## half of it on this side of the rails) while a train goes over. Drawn by Race._draw_deco.
 func draw_crossing(ci: CanvasItem, e: Dictionary) -> void:
 	var at := Iso.to_screen(e["pos"], e["z"])
+	var y: float = e["c"]["y"]
+	# the gate's arm: pivots on a post just beside the sign, out over the road to the middle of it
+	var side := signf((e["pos"] as Vector2).y - y)
+	var pivot_w: Vector2 = (e["pos"] as Vector2) + Vector2(side * 0.3, 0.0)
+	var pivot := Iso.to_screen(pivot_w, e["z"]) + Vector2(0, -16)
+	var reach := (e["pos"] as Vector2).y - y + side * 0.15
+	var across := Iso.to_screen(pivot_w + Vector2(0.0, -reach), e["z"]) + Vector2(0, -16) - pivot
+	var down := gate_down(y)
+	var ease_d := down * down * (3.0 - 2.0 * down)   # eased
+	var tip := pivot + Vector2.from_angle(lerp_angle(-PI * 0.5 + signf(across.x) * 0.12, across.angle(), ease_d)) * lerpf(across.length() * 0.7, across.length(), ease_d)
+	ci.draw_line(Iso.to_screen(pivot_w, e["z"]), pivot, Iso.OUTLINE, 4.0)
+	ci.draw_line(Iso.to_screen(pivot_w, e["z"]), pivot, Color(0.55, 0.55, 0.6), 2.0)
+	ci.draw_line(pivot, tip, Iso.OUTLINE, 5.0)
+	var bands := 7
+	for i in bands:
+		ci.draw_line(pivot.lerp(tip, float(i) / bands), pivot.lerp(tip, float(i + 1) / bands), Color(0.9, 0.12, 0.12) if i % 2 == 0 else Color(0.97, 0.97, 0.97), 3.0)
+	ci.draw_rect(Rect2(pivot - Vector2(3, 3), Vector2(6, 6)), Iso.OUTLINE)
+	if down > 0.95 and int(t_ * 4.0) % 2 == 0:   # a little red lamp on the tip of the arm
+		ci.draw_circle(tip, 2.0, Color(1.0, 0.2, 0.1))
 	if not Sprites.draw_image(ci, "race_rail_crossing", at):
 		ci.draw_line(at, at + Vector2(0, -26), Iso.OUTLINE, 2.0)
-	if crossing_live(float(e["c"]["y"])):
+	if crossing_live(y):
 		var on := int(t_ * 4.0) % 2 == 0
 		ci.draw_circle(at + Vector2(-4, -22), 3.0 if on else 2.0, Color(1.0, 0.15, 0.1, 1.0 if on else 0.4))
 		ci.draw_circle(at + Vector2(4, -22), 2.0 if on else 3.0, Color(1.0, 0.15, 0.1, 0.4 if on else 1.0))

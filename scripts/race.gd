@@ -196,7 +196,12 @@ func _ready() -> void:
 	Game.rival_say.connect(func(rival: int, text: String): bubbles[rival + 1] = {"text": text, "t": 4.5})
 
 
+var cam_hold := Vector2.INF   # dev helper (the trailer's scenes): the camera stays here instead of following you
+
+
 func cam_target() -> Vector2:
+	if cam_hold != Vector2.INF:
+		return cam_hold
 	if riders.is_empty():
 		return Iso.to_screen(_pose(0.0, 0.0)["pos"], 120.0)
 	var p := _pose(riders[0]["s"], riders[0]["lat"])
@@ -1810,8 +1815,12 @@ func _build_road_geometry() -> void:
 		var snow := _snow_cover(pa.x, pa.y, elev[i] * vz / peak)
 		var seg := {"edge": edge, "gravel": gravel, "ruts": ruts, "pebbles": pebbles, "shade": 0.92 + 0.08 * float(i % 2), "snow": snow,
 			"light": Ground.band(1.0 - clampf(grade_a[i], -0.1, 0.12) * 1.6)}
+		if not velo:   # for the PixelLab road art: the whole road (gravel), or inside the kerbs (tarmac)
+			seg["strip"] = Ground.strip(pa, pb2, ua, ub, gravel_hw if paved() or lap > 0.0 else ROAD_HW, za + 0.3, zb + 0.3, s_m[i] / M_PER_TILE, s_m[i + 1] / M_PER_TILE)
 		if velo:
 			_velo_segment(seg, i)
+		elif Season.bare():   # winter: plowed, then ridden and driven on (Ground.plowed)
+			seg["plow"] = Ground.plowed(pa, pb, ua, ub, ROAD_HW, za, zb, s_m[i] / M_PER_TILE, s_m[i + 1] / M_PER_TILE)
 		if paved() and i % 8 < 4:   # the road race: a dashed yellow line down the middle
 			seg["dash"] = PackedVector2Array([Iso.to_screen(pa - ua * 0.05, za + 0.5), Iso.to_screen(pb - ub * 0.05, zb + 0.5),
 				Iso.to_screen(pb + ub * 0.05, zb + 0.5), Iso.to_screen(pa + ua * 0.05, za + 0.5)])
@@ -1834,6 +1843,26 @@ func _build_road_geometry() -> void:
 		if not road_buckets.has(d):
 			road_buckets[d] = []
 		road_buckets[d].append(i)
+	# the road art is lit smoothly along the road, easing from one band of light into the next over a few tiles, not
+	# in steps (each piece's light is the average over its neighbours, and each end meets the next piece's)
+	var n := road_segs.size()
+	var avg := PackedFloat32Array()
+	avg.resize(n)
+	for k in n:
+		var sum := 0.0
+		var cnt := 0
+		for q in range(maxi(k - 6, 0), mini(k + 7, n)):
+			sum += float(road_segs[q]["light"])
+			cnt += 1
+		avg[k] = sum / cnt
+	for k in n:
+		var sg: Dictionary = road_segs[k]
+		if not sg.has("strip"):
+			continue
+		var lights := Vector2((avg[maxi(k - 1, 0)] + avg[k]) * 0.5, (avg[k] + avg[mini(k + 1, n - 1)]) * 0.5)
+		sg["strip"]["lights"] = lights
+		if sg.has("plow"):
+			sg["plow"]["lights"] = lights
 
 
 ## What each kind of animal does (see _step_animals): the skittish ones bolt when a rider gets close, some dash across
@@ -3281,9 +3310,12 @@ func _draw() -> void:
 					_draw_boards(seg)
 				elif lap > 0.0 or paved():   # a crit or the road race: town asphalt, with a pale kerb
 					Ground.fill(self, e, "sidewalk", 0.95, Color(0.7, 0.68, 0.64), snow_tint)
-					Ground.fill(self, seg["gravel"], "asphalt", 1.0, Color(0.33, 0.34, 0.4), snow_tint)
+					if not Ground.draw_strip(self, seg["strip"], "asphalt", float(seg["light"]), snow_tint):
+						Ground.fill(self, seg["gravel"], "asphalt", 1.0, Color(0.33, 0.34, 0.4), snow_tint)
 					if seg.has("dash"):
 						draw_colored_polygon(seg["dash"], Color(0.95, 0.85, 0.35, 0.9))
+				elif Ground.draw_strip(self, seg["strip"], "gravel", float(seg["light"]), snow_tint):
+					pass   # (PixelLab art of the gravel road, shoulders and ruts and all: art/road_gravel.png)
 				elif textured:
 					Ground.fill(self, e, "dirt", float(seg["light"]) * 0.82, Color(0.5, 0.42, 0.33), snow_tint)
 					Ground.fill(self, seg["gravel"], "gravel_road", float(seg["light"]), Color(0.72, 0.64, 0.52), snow_tint)
@@ -3298,6 +3330,8 @@ func _draw() -> void:
 					for pb in seg["pebbles"]:
 						draw_rect(Rect2(pb, Vector2(2, 1)), Color(0.5, 0.44, 0.36) if pi_ % 2 == 0 else (Season.SNOW if Season.bare() else Color(0.86, 0.8, 0.68)))
 						pi_ += 1
+				if seg.has("plow"):
+					Ground.draw_plowed(self, seg["plow"], float(seg["light"]))
 	if velo:
 		for d in range(d0, d1 + 1):
 			if road_buckets.has(d):
@@ -3400,13 +3434,29 @@ func _velo_segment(seg: Dictionary, i: int) -> void:
 	var hw := ROAD_HW
 	var strips: Array = []
 	var n := 5
+	# across the boards, each strip gets as much of the art as its sloped width (the steep top of the banking shows
+	# more boards, not the same few stretched): u in track-widths, measured up the slope at a
+	var ucum := [0.0]
+	for q in n:
+		var x0 := -velo_out * hw + velo_out * 2.0 * hw * q / n
+		var x1 := -velo_out * hw + velo_out * 2.0 * hw * (q + 1) / n
+		var rise := (_bank_z(a, x1) - _bank_z(a, x0)) / (Iso.TH)   # (screen px up to tiles)
+		ucum.append(float(ucum[-1]) + sqrt(pow(absf(x1 - x0), 2.0) + rise * rise) / (2.0 * hw))
 	for q in n:
 		var l0 := -velo_out * hw + velo_out * 2.0 * hw * q / n
 		var l1 := -velo_out * hw + velo_out * 2.0 * hw * (q + 1) / n
 		var poly := PackedVector2Array([_vp(a, l0, _bank_z(a, l0) + 1.0), _vp(b, l0, _bank_z(b, l0) + 1.0),
 			_vp(b, l1, _bank_z(b, l1) + 1.0), _vp(a, l1, _bank_z(a, l1) + 1.0)])
 		var wood := Color(0.86, 0.66, 0.42) if (q + int(i / 6.0)) % 2 == 0 else Color(0.8, 0.59, 0.36)
-		strips.append([poly, Iso.shade(wood, 1.0 - bank_a[i] * 0.1 * float(q) / n)])
+		var light := 1.0 - bank_a[i] * 0.1 * float(q) / n
+		# the PixelLab boards (art/road_velo.png) run along the track: this strip takes its slice across them
+		var w := 2.0 * velo_out * hw
+		var va := a * STEP / w
+		var vb := b * STEP / w
+		var u0: float = ucum[q]
+		var u1: float = ucum[q + 1]
+		var art := {"base": poly, "uv": PackedVector2Array([Vector2(u0, va), Vector2(u0, vb), Vector2(u1, vb), Vector2(u1, va)])}
+		strips.append([poly, Iso.shade(wood, light), art, light])
 	seg["strips"] = strips
 	var lo := -velo_out * hw
 	var li := -velo_out * (hw + VELO_APRON)
@@ -3429,7 +3479,8 @@ func _draw_boards(seg: Dictionary) -> void:
 	draw_colored_polygon(w, Color(0.42, 0.26, 0.16))
 	draw_colored_polygon(seg["apron"], Color(0.35, 0.62, 0.9))
 	for st in seg["strips"]:
-		draw_colored_polygon(st[0], st[1])
+		if not Ground.draw_strip(self, st[2], "velo", st[3]):
+			draw_colored_polygon(st[0], st[1])
 	for ln in seg["lines"]:
 		draw_line(ln[0], ln[1], ln[2], 1.5)
 

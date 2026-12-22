@@ -1815,6 +1815,8 @@ func _build_road_geometry() -> void:
 		var snow := _snow_cover(pa.x, pa.y, elev[i] * vz / peak)
 		var seg := {"edge": edge, "gravel": gravel, "ruts": ruts, "pebbles": pebbles, "shade": 0.92 + 0.08 * float(i % 2), "snow": snow,
 			"light": Ground.band(1.0 - clampf(grade_a[i], -0.1, 0.12) * 1.6)}
+		if not velo:   # for the PixelLab road art: the whole road (gravel), or inside the kerbs (tarmac)
+			seg["strip"] = Ground.strip(pa, pb2, ua, ub, gravel_hw if paved() or lap > 0.0 else ROAD_HW, za + 0.3, zb + 0.3, s_m[i] / M_PER_TILE, s_m[i + 1] / M_PER_TILE)
 		if velo:
 			_velo_segment(seg, i)
 		elif Season.bare():   # winter: plowed, then ridden and driven on (Ground.plowed)
@@ -3288,9 +3290,12 @@ func _draw() -> void:
 					_draw_boards(seg)
 				elif lap > 0.0 or paved():   # a crit or the road race: town asphalt, with a pale kerb
 					Ground.fill(self, e, "sidewalk", 0.95, Color(0.7, 0.68, 0.64), snow_tint)
-					Ground.fill(self, seg["gravel"], "asphalt", 1.0, Color(0.33, 0.34, 0.4), snow_tint)
+					if not Ground.draw_strip(self, seg["strip"], "asphalt", float(seg["light"]), snow_tint):
+						Ground.fill(self, seg["gravel"], "asphalt", 1.0, Color(0.33, 0.34, 0.4), snow_tint)
 					if seg.has("dash"):
 						draw_colored_polygon(seg["dash"], Color(0.95, 0.85, 0.35, 0.9))
+				elif Ground.draw_strip(self, seg["strip"], "gravel", float(seg["light"]), snow_tint):
+					pass   # (PixelLab art of the gravel road, shoulders and ruts and all: art/road_gravel.png)
 				elif textured:
 					Ground.fill(self, e, "dirt", float(seg["light"]) * 0.82, Color(0.5, 0.42, 0.33), snow_tint)
 					Ground.fill(self, seg["gravel"], "gravel_road", float(seg["light"]), Color(0.72, 0.64, 0.52), snow_tint)

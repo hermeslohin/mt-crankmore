@@ -4490,8 +4490,9 @@ func _draw_roads(vr: Rect2) -> void:
 			Color(1.15, 1.16, 1.2) if Season.is_("winter") else Color.WHITE)
 	for seg in vis:
 		Ground.fill(self, seg[1], "sidewalk", 0.92, Color(0.7, 0.68, 0.64), winter_tint)
-	for seg in vis:
-		Ground.fill(self, seg[2], "asphalt", 1.0, Color(0.33, 0.34, 0.4))
+	for seg in vis:   # the streets in PixelLab art that runs along them (art/road_asphalt.png), the junctions in plain tarmac
+		if (seg[8] as Dictionary).is_empty() or not Ground.draw_strip(self, seg[8], "asphalt"):
+			Ground.fill(self, seg[2], "asphalt", 1.0, Color(0.33, 0.34, 0.4))
 	var v2 := vr.grow(80.0)
 	for seg in vis:
 		if Ground.tex("asphalt") != null:

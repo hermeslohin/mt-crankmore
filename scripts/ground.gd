@@ -65,6 +65,33 @@ static func quad(ci: CanvasItem, pts: PackedVector2Array, name: String, light: f
 
 
 # ---------------------------------------------------------------------
+# Road art that runs along the road
+# ---------------------------------------------------------------------
+
+## A piece of road from `a` to `b` (world, normals `na` and `nb`, half width `hw`, ground heights `za` and `zb`, `sa` and
+## `sb` its distance along the road) for art that runs along the road (art/road_<name>.png, from PixelLab): across, the
+## art spans the road; along, it repeats every road-width or so, keeping its shape. Draw it with draw_strip.
+static func strip(a: Vector2, b: Vector2, na: Vector2, nb: Vector2, hw: float, za: float, zb: float, sa: float, sb: float) -> Dictionary:
+	var va := sa / (2.0 * hw)
+	var vb := sb / (2.0 * hw)
+	return {"base": PackedVector2Array([Iso.to_screen(a - na * hw, za), Iso.to_screen(b - nb * hw, zb), Iso.to_screen(b + nb * hw, zb),
+		Iso.to_screen(a + na * hw, za)]), "uv": PackedVector2Array([Vector2(0, va), Vector2(0, vb), Vector2(1, vb), Vector2(1, va)])}
+
+
+## Draws a strip (see strip, or a plowed piece) in art/road_<name>.png, lit by `light`. False when there is no such art.
+static func draw_strip(ci: CanvasItem, d: Dictionary, name: String, light := 1.0, tint := Color.WHITE) -> bool:
+	var art: Texture2D = Sprites.sheet("road_" + name)
+	if art == null or not d.has("uv"):
+		return false
+	var uv: PackedVector2Array = d["uv"]
+	var k := float(art.get_width()) / float(art.get_height())   # (the art's length to its width: it repeats sooner if it's short)
+	if not is_equal_approx(k, 1.0):
+		uv = PackedVector2Array([Vector2(uv[0].x, uv[0].y * k), Vector2(uv[1].x, uv[1].y * k), Vector2(uv[2].x, uv[2].y * k), Vector2(uv[3].x, uv[3].y * k)])
+	ci.draw_polygon(d["base"], PackedColorArray([Color(light * tint.r, light * tint.g, light * tint.b, tint.a)]), uv, art)
+	return true
+
+
+# ---------------------------------------------------------------------
 # Winter roads: plowed, then driven on
 # ---------------------------------------------------------------------
 
@@ -131,10 +158,9 @@ static func draw_plowed(ci: CanvasItem, d: Dictionary, light := 1.0) -> void:
 	var lit := func(c: Color) -> Color:
 		return Color(c.r * light, c.g * light, c.b * light, c.a)
 	var base: PackedVector2Array = d["base"]
-	var art: Texture2D = Sprites.sheet("road_snow")
-	if art != null:
+	if Sprites.sheet("road_snow") != null:
 		if d.has("uv"):
-			ci.draw_polygon(base, PackedColorArray([lit.call(Color.WHITE)]), d["uv"], art)
+			draw_strip(ci, d, "snow", light)
 		else:   # a junction: every car turns a different way, so it's churned all over (art/ground_slush.png)
 			fill(ci, base, "slush", light, PLOW_CHURNED)
 			ci.draw_colored_polygon(base, lit.call(Color(0.42, 0.45, 0.51, 0.6)))   # (softened: busy art, a big patch)
